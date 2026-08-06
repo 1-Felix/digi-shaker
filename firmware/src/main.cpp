@@ -4,6 +4,7 @@
 #include <ESP32Servo.h>
 #include <WebSocketsServer.h>
 #include <ArduinoJson.h>
+#include <esp_system.h>
 #include "config.h"
 #include "wifi_credentials.h"
 
@@ -39,6 +40,26 @@ unsigned long lastStatusMs = 0;
 // --- Wi-Fi ---
 unsigned long lastWifiCheckMs = 0;
 constexpr unsigned long WIFI_RETRY_MS = 5000;
+
+// ============================================================
+// Reset reason
+// ============================================================
+
+const char* resetReasonStr() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_POWERON:   return "poweron";
+        case ESP_RST_EXT:       return "external";
+        case ESP_RST_SW:        return "software";
+        case ESP_RST_PANIC:     return "panic";
+        case ESP_RST_INT_WDT:   return "int_wdt";
+        case ESP_RST_TASK_WDT:  return "task_wdt";
+        case ESP_RST_WDT:       return "wdt";
+        case ESP_RST_DEEPSLEEP: return "deepsleep";
+        case ESP_RST_BROWNOUT:  return "brownout";
+        case ESP_RST_SDIO:      return "sdio";
+        default:                return "unknown";
+    }
+}
 
 // ============================================================
 // Servo helpers
@@ -126,6 +147,7 @@ void broadcastStatus() {
     doc["cycleCount"] = cycleCount;
     doc["angle"] = currentAngle;
     doc["uptimeMs"] = millis();
+    doc["resetReason"] = resetReasonStr();
 
     JsonObject params = doc["params"].to<JsonObject>();
     params["center"] = centerAngle;
@@ -261,6 +283,8 @@ void setup() {
     delay(500);
 
     Serial.println("=== Digi-Shaker ===");
+    Serial.print("Reset reason: ");
+    Serial.println(resetReasonStr());
     Serial.print("Servo pin: GPIO ");
     Serial.println(SERVO_PIN);
     Serial.print("Default center: ");
@@ -286,6 +310,11 @@ void setup() {
 }
 
 void loop() {
+    // WebSocket tick first: command handlers set stateStartMs via millis(),
+    // so `now` must be captured afterwards — otherwise elapsed (now -
+    // stateStartMs) underflows on fresh transitions and skips the phase
+    ws.loop();
+
     unsigned long now = millis();
 
     // Wi-Fi reconnection
@@ -294,9 +323,6 @@ void loop() {
         Serial.println("[WIFI] Reconnecting...");
         WiFi.reconnect();
     }
-
-    // WebSocket tick
-    ws.loop();
 
     // Periodic status broadcast
     if (now - lastStatusMs >= STATUS_INTERVAL_MS) {

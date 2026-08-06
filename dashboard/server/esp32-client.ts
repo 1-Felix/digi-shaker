@@ -1,5 +1,6 @@
 import type { ShakeParams } from "./db";
 import { getLastConfig, saveConfig, recordSessionStart, recordSessionEnd, recordEncounter } from "./db";
+import { isReboot, shouldAutoResume, ResumeRateLimiter } from "./auto-resume";
 
 type StatusHandler = (status: Esp32Status) => void;
 
@@ -10,6 +11,7 @@ export interface Esp32Status {
   cycleCount: number;
   angle: number;
   uptimeMs: number;
+  resetReason?: string;
   params: ShakeParams;
 }
 
@@ -21,10 +23,12 @@ export class Esp32Client {
   private connected = false;
   private lastState: string | null = null;
   private lastShakeCount = 0;
+  private lastUptimeMs: number | null = null;
   private _lastParams: ShakeParams | null = null;
   private activeSessionId: number | null = null;
   private sessionStartCount = 0;
   private sessionStartTime = 0;
+  private resumeLimiter = new ResumeRateLimiter();
 
   constructor(private host: string, private port = 81) {}
 
@@ -118,8 +122,11 @@ export class Esp32Client {
   private handleStatusUpdate(status: Esp32Status) {
     // Track state transitions for session recording
     const prevState = this.lastState;
+    const prevShakeCount = this.lastShakeCount;
+    const prevUptimeMs = this.lastUptimeMs;
     this.lastState = status.state;
     this.lastShakeCount = status.stepCount;
+    this.lastUptimeMs = status.uptimeMs;
     this._lastParams = status.params;
 
     // Session started: idle/resting → shaking
@@ -132,8 +139,27 @@ export class Esp32Client {
     // Session ended: shaking → resting/idle
     if (prevState === "shaking" && status.state !== "shaking" && this.activeSessionId !== null) {
       const durationS = Math.round((Date.now() - this.sessionStartTime) / 1000);
-      recordSessionEnd(this.activeSessionId, status.stepCount, durationS);
+      // A reboot (or counter reset) mid-session reports fewer steps than we
+      // already saw — keep the last count observed before the drop
+      const endCount = Math.max(status.stepCount, prevShakeCount);
+      recordSessionEnd(this.activeSessionId, endCount, durationS);
       this.activeSessionId = null;
+    }
+
+    // The firmware boots into idle after a crash and nothing on-device
+    // resumes the shake, so the dashboard restarts it (rate-limited)
+    if (isReboot(prevUptimeMs, status.uptimeMs)) {
+      const reason = status.resetReason ? ` (reset reason: ${status.resetReason})` : "";
+      if (!shouldAutoResume(prevState, status.state)) {
+        console.log(`[ESP32] Reboot detected${reason}, no shake to resume (was ${prevState ?? "unknown"})`);
+      } else if (this.resumeLimiter.tryAcquire(Date.now())) {
+        console.log(`[ESP32] Reboot interrupted a shake${reason} — auto-resuming`);
+        const config = getLastConfig();
+        if (config) this.sendConfig(config);
+        this.sendCommand("start");
+      } else {
+        console.log(`[ESP32] Reboot interrupted a shake${reason} — auto-resume limit reached, staying idle`);
+      }
     }
   }
 

@@ -20,6 +20,7 @@ export interface ShakerStatus {
   cycleCount: number;
   angle: number;
   uptimeMs: number;
+  resetReason?: string;
   params: ShakeParams;
   encounter: EncounterInfo;
   calibrationRatio: number;

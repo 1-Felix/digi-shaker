@@ -147,9 +147,11 @@ export interface DailyHistory {
 }
 
 export function getHistory(days = 14): DailyHistory[] {
+  // MAX(..., 0) guards against sessions that ended after an ESP32 reboot
+  // reset the counter (end < start would drag the daily total negative)
   const sessions = db.query(`
     SELECT date(started_at) as day, COUNT(*) as cnt,
-      COALESCE(SUM(shake_count_end - shake_count_start), 0) as shakes
+      COALESCE(SUM(MAX(shake_count_end - shake_count_start, 0)), 0) as shakes
     FROM sessions
     WHERE started_at >= datetime('now', ? || ' days')
     GROUP BY day ORDER BY day DESC

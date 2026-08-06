@@ -26,6 +26,11 @@ export default function StatusPanel() {
           <span>Cycle #{s()!.cycleCount}</span>
           <span>Uptime: {formatUptime(s()!.uptimeMs)}</span>
         </div>
+        <Show when={s()!.resetReason}>
+          <div style="font-size: 0.8125rem; color: var(--text-muted); margin-top: 0.375rem">
+            Last reset: {s()!.resetReason}
+          </div>
+        </Show>
         <div class="btn-row" style="margin-top: 0.75rem">
           <button
             class="btn-primary"
