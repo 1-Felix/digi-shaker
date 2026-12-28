@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import type { Listening } from "./battle-listener";
 import { availableCommands, type Command, type LinkedOverlay, type ToggleCommand } from "./shaker";
+import type { AppUpdate } from "./updates";
 
 const CERTAIN_ENCOUNTER_STEPS = 550;
 
@@ -34,13 +35,22 @@ function describe(overlay: LinkedOverlay): { label: string; tone: string } {
 
 const LISTENING_TITLES = { on: "Listening for a battle", failed: "No microphone: battles go unnoticed" };
 
+function updateLabel({ phase, version }: AppUpdate): string {
+  return phase === "failed" ? `Update to ${version} failed, try again` : `Update the overlay to ${version}`;
+}
+
 export default function Readout(props: {
   overlay: LinkedOverlay;
   listening: Listening;
+  update: AppUpdate | null;
   onCommand(command: Command): void;
   onKeepCount(): void;
+  onUpdate(): void;
 }) {
-  const status = () => describe(props.overlay);
+  const status = () => {
+    if (props.update?.phase === "installing") return { label: "Updating…", tone: "muted" };
+    return describe(props.overlay);
+  };
   const steps = () => props.overlay.count?.steps ?? 0;
   const count = () => {
     const { count } = props.overlay;
@@ -70,7 +80,25 @@ export default function Readout(props: {
           </Show>
           {status().label}
         </div>
-        <div class="count">{count()}</div>
+        <div class="count">
+          {count()}
+          <Show when={props.update}>
+            {(update) => (
+              <button
+                class="update"
+                classList={{ failed: update().phase === "failed" }}
+                title={updateLabel(update())}
+                aria-label={updateLabel(update())}
+                aria-disabled={update().phase === "installing"}
+                onClick={() => props.onUpdate()}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M7 2h2v6h3l-4 4.5L4 8h3zM3.5 13h9v1.5h-9z" />
+                </svg>
+              </button>
+            )}
+          </Show>
+        </div>
       </div>
       <Show
         when={resetIn() !== null}

@@ -91,6 +91,9 @@ body {
 }
 
 .count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 28px;
   font-weight: 600;
   line-height: 32px;
@@ -98,7 +101,8 @@ body {
 }
 
 .toggle,
-.encounter {
+.encounter,
+.update {
   flex: none;
   display: grid;
   place-items: center;
@@ -124,6 +128,21 @@ body {
 
 .encounter:hover { background: rgb(255 255 255 / 0.28); }
 
+.update {
+  width: 22px;
+  height: 22px;
+  background: var(--success);
+  color: rgb(var(--bg));
+}
+
+.update:hover { background: #4ade80; }
+.update.failed { background: #f87171; }
+
+.update svg {
+  width: 14px;
+  fill: currentColor;
+}
+
 .encounter svg {
   width: 16px;
   fill: currentColor;
@@ -139,6 +158,7 @@ body {
 .toggle.stop:hover { background: var(--danger-hover); }
 
 .toggle[aria-disabled="true"],
+.update[aria-disabled="true"],
 .encounter[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
@@ -178,6 +198,11 @@ body {
   font: 600 15px/1 "Segoe UI", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   animation: none;
+}
+
+.battle .update {
+  background: rgb(var(--bg));
+  color: var(--warning);
 }
 
 .battle .encounter:hover { background: rgb(var(--bg) / 0.8); }

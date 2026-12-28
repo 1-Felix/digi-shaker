@@ -5,6 +5,7 @@ import AddressForm from "./AddressForm";
 import { chime, listenForBattles, type BattleListener, type Listening } from "./battle-listener";
 import { openConnection, type Connection } from "./connection";
 import Readout from "./Readout";
+import { createUpdates } from "./updates";
 import {
   initialOverlay,
   isRunning,
@@ -21,6 +22,7 @@ const MICROPHONE_RETRY_MS = 5000;
 export default function App() {
   const [address, setAddress] = createSignal(localStorage.getItem("address") ?? "");
   const [overlay, setOverlay] = createSignal(initialOverlay(normalizeAddress(address())));
+  const updates = createUpdates();
   const [editing, setEditing] = createSignal(false);
   const [wantsListening, setWantsListening] = createSignal(localStorage.getItem("listen") === "on");
   const [wantsSound, setWantsSound] = createSignal(localStorage.getItem("sound") === "on");
@@ -126,7 +128,16 @@ export default function App() {
         when={!editing() && linked()}
         fallback={<AddressForm address={address()} onSave={save} onCancel={() => setEditing(false)} />}
       >
-        {(overlay) => <Readout overlay={overlay()} listening={listening()} onCommand={sendCommand} onKeepCount={() => connection?.send({ type: "keepCount" })} />}
+        {(overlay) => (
+          <Readout
+            overlay={overlay()}
+            listening={listening()}
+            update={updates.update()}
+            onCommand={sendCommand}
+            onKeepCount={() => connection?.send({ type: "keepCount" })}
+            onUpdate={updates.install}
+          />
+        )}
       </Show>
     </main>
   );

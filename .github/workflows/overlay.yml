@@ -1,0 +1,97 @@
+name: Desktop overlay
+
+on:
+  pull_request:
+    paths:
+      - "overlay/**"
+      - ".github/workflows/overlay.yml"
+  push:
+    branches: [main]
+    paths:
+      - "overlay/**"
+      - ".github/workflows/overlay.yml"
+
+concurrency:
+  group: overlay-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: overlay
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: overlay/src-tauri
+
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run typecheck
+
+      - name: Build
+        if: github.event_name == 'pull_request'
+        run: bun run tauri build
+
+      - name: Build a signed release
+        if: github.event_name == 'push'
+        run: bun scripts/build-release.ts ${{ github.run_number }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+
+      - name: Install the dashboard server
+        run: bun install --frozen-lockfile
+        working-directory: dashboard
+
+      - name: Install the overlay
+        shell: pwsh
+        run: |
+          $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe | Sort-Object LastWriteTime | Select-Object -Last 1
+          Start-Process $setup -ArgumentList /S -Wait
+
+      - name: Drive the installed overlay
+        timeout-minutes: 5
+        run: bun scripts/smoke-windows.ts "$LOCALAPPDATA/Digi-Shaker Overlay/digi-shaker-overlay.exe" smoke-shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-screenshots
+          path: overlay/smoke-shots
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: release
+          path: overlay/release
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+
+      - name: Publish the release
+        run: |
+          tag=$(cat tag)
+          gh release create "$tag" Digi-Shaker-Overlay-Setup.exe latest.json \
+            --target "$GITHUB_SHA" --title "Overlay ${tag#overlay-}" --generate-notes --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

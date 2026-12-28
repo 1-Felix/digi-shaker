@@ -6,7 +6,9 @@
       "name": "digi-shaker-overlay",
       "dependencies": {
         "@tauri-apps/api": "^2.13.0",
+        "@tauri-apps/plugin-updater": "^2.14",
         "@tauri-apps/plugin-websocket": "^2.5.1",
+        "@tauri-apps/plugin-window-state": "^2.4",
         "solid-js": "^1.9.21",
       },
       "devDependencies": {
@@ -127,7 +129,11 @@
 
     "@tauri-apps/cli-win32-x64-msvc": ["@tauri-apps/cli-win32-x64-msvc@2.13.1", "", { "os": "win32", "cpu": "x64" }, "sha512-FR5e6ti5NKQxoq8fZ3CIYHg+vXIToeLqoZrWmxFvL4RexfKSzdXvm/1ZBtjSYL6EEZoXqYGn/iLzxUT6CrHJFQ=="],
 
+    "@tauri-apps/plugin-updater": ["@tauri-apps/plugin-updater@2.14.1", "", { "dependencies": { "@tauri-apps/api": "^2.12.0" } }, "sha512-Hr7nlBm1wT6xbwzjZ/S36YULazu8MNlj5vvOwMl47fXI7HTa5Bjl1PbDEwVHaZTAKzE1VZsUy35UqnbrQxmYQw=="],
+
     "@tauri-apps/plugin-websocket": ["@tauri-apps/plugin-websocket@2.5.1", "", { "dependencies": { "@tauri-apps/api": "^2.13.0" } }, "sha512-W0BZLWLGOXPRb+cjm6aHrlAhoBW2NIFJ0KuaJxuW/Tlhl01bYTb0o6XUB+WBdvCSF2t7ubYP5vhEIgswlKrf9g=="],
+
+    "@tauri-apps/plugin-window-state": ["@tauri-apps/plugin-window-state@2.5.1", "", { "dependencies": { "@tauri-apps/api": "^2.13.0" } }, "sha512-5/Iv4mFJ7gR5cUjTWd6irOoRohHqXO/DYMqj6C4WnBM52D7Cyc8LcKytol9gmrtYpYYLLDP4vdcg9BovFDwulw=="],
 
     "@types/babel__core": ["@types/babel__core@7.20.5", "", { "dependencies": { "@babel/parser": "^7.20.7", "@babel/types": "^7.20.7", "@types/babel__generator": "*", "@types/babel__template": "*", "@types/babel__traverse": "*" } }, "sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA=="],
 

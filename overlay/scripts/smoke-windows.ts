@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 if (args.length !== 2) throw new Error("Usage: bun scripts/smoke-windows.ts <overlay.exe> <screenshot folder>");
@@ -130,15 +130,26 @@ function check(what: string, passed: boolean) {
   console.log(`ok: ${what}`);
 }
 
+const elevated = powershell("([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')") === "True";
+console.log(`elevated: ${elevated}`);
+if (elevated && !process.env.CI) throw new Error("Run this without administrator rights, or it uses the installed overlay's own data.");
+
 const device = start([process.execPath, "scripts/fake-esp32.ts"], root, { PORT: "18181" });
 const dashboard = start([process.execPath, "server/index.ts"], join(root, "../dashboard"), {
   PORT: "14982", ESP32_HOST: "127.0.0.1", ESP32_PORT: "18181", DATA_DIR: mkdtempSync(join(tmpdir(), "shaker-")),
 });
 const melody = join(mkdtempSync(join(tmpdir(), "melody-")), "melody.wav");
 writeMelody(melody);
-const overlay = start([exe], root, {
+const browserArguments = `--remote-debugging-port=${DEBUG_PORT} --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=${melody}`;
+if (elevated) {
+  // An elevated app ignores the WEBVIEW2_* variables and only accepts the machine-wide policy.
+  const policy = "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+  const { exitCode, stderr } = Bun.spawnSync(["reg", "add", policy, "/v", basename(exe), "/t", "REG_SZ", "/d", browserArguments, "/f"]);
+  if (exitCode !== 0) throw new Error(stderr.toString());
+}
+const overlay = start([exe], root, elevated ? {} : {
   WEBVIEW2_USER_DATA_FOLDER: mkdtempSync(join(tmpdir(), "overlay-")),
-  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT} --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=${melody}`,
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: browserArguments,
 });
 
 try {
@@ -190,7 +201,9 @@ try {
   check("a battle melody stops the shaker and shows the battle", (await count()) === battleAt && (await label()) === "Encounter! Stopped");
   photograph("4-battle");
   await showsLabel("Encounter! Saved");
-  check("the encounter is saved and the count resets by itself", (await count()) === 0);
+  // The status that reports the save still has the old count, and the shaker's next one has the new count.
+  await until("the count to reset by itself", async () => (await count()) === 0);
+  check("the encounter is saved and the count resets by itself", true);
   photograph("5-saved");
   const lastCount = await count();
 
