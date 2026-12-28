@@ -301,6 +301,9 @@ void setup() {
     delay(500);
     detachServo();
 
+    // Power saving lets the radio sleep between beacons, which delays status
+    // messages and may drop the dashboard's connection
+    WiFi.setSleep(false);
     connectWifi();
 
     ws.begin();
