@@ -66,6 +66,15 @@ async function connect() {
   };
 }
 
+test("reports each connection change once", async () => {
+  const { client, drop } = await connect();
+  const changes: boolean[] = [];
+  client.onConnectionChange((connected) => changes.push(connected));
+  await drop();
+  await until(() => client.isConnected);
+  expect(changes).toEqual([false, true]);
+});
+
 describe("a trial", () => {
   test("sends its settings without saving them, and ends with the saved ones", async () => {
     const { client, received } = await connect();

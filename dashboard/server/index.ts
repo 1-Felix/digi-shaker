@@ -16,6 +16,13 @@ esp32.connect();
 // --- Browser WebSocket clients ---
 const browserClients = new Set<ServerWebSocket<unknown>>();
 
+function broadcast(message: object) {
+  const json = JSON.stringify(message);
+  for (const client of browserClients) {
+    client.send(json);
+  }
+}
+
 // --- Calibration tracking per client ---
 interface CalibrationState {
   shakingMs: number;
@@ -47,19 +54,21 @@ esp32.onStatus((status) => {
     status.params.center, status.params.amplitude, status.params.frequency,
   );
   const calibratedStepCount = Math.round(status.stepCount * calibration.ratio);
-  const enriched = {
+  broadcast({
     ...status,
     encounter: getEncounterInfo(calibratedStepCount),
     calibrationRatio: calibration.ratio,
     calibrationSource: calibration.source,
     calibratedStepCount,
     esp32Connected: esp32.isConnected,
-  };
-  const json = JSON.stringify(enriched);
-  for (const client of browserClients) {
-    client.send(json);
-  }
+  });
 });
+
+function connectionMessage() {
+  return { type: "connection", esp32Connected: esp32.isConnected };
+}
+
+esp32.onConnectionChange(() => broadcast(connectionMessage()));
 
 // --- Hono app ---
 const app = new Hono();
@@ -97,10 +106,7 @@ const server = Bun.serve({
       console.log(`[WS] Browser connected (${browserClients.size} total)`);
 
       // Send current connection status
-      ws.send(JSON.stringify({
-        type: "connection",
-        esp32Connected: esp32.isConnected,
-      }));
+      ws.send(JSON.stringify(connectionMessage()));
     },
     message(ws, message) {
       try {

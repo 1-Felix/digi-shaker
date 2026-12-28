@@ -3,6 +3,7 @@ import { getLastConfig, saveConfig, recordSessionStart, recordSessionEnd, record
 import { isReboot, shouldAutoResume, ResumeRateLimiter } from "./auto-resume";
 
 type StatusHandler = (status: Esp32Status) => void;
+type ConnectionHandler = (connected: boolean) => void;
 
 // "ending" lasts from endTrial() until the shaker is seen to stand still. A
 // crash or a lost connection can hide the end of the trial's shake until then.
@@ -24,6 +25,7 @@ export class Esp32Client {
   private reconnectDelay = 1000;
   private maxReconnectDelay = 30000;
   private statusHandlers: StatusHandler[] = [];
+  private connectionHandlers: ConnectionHandler[] = [];
   private connected = false;
   private lastState: string | null = null;
   private lastShakeCount = 0;
@@ -49,6 +51,10 @@ export class Esp32Client {
     this.statusHandlers.push(handler);
   }
 
+  onConnectionChange(handler: ConnectionHandler) {
+    this.connectionHandlers.push(handler);
+  }
+
   connect() {
     const url = `ws://${this.host}:${this.port}`;
     console.log(`[ESP32] Connecting to ${url}`);
@@ -63,7 +69,7 @@ export class Esp32Client {
 
     this.ws.addEventListener("open", () => {
       console.log("[ESP32] Connected");
-      this.connected = true;
+      this.setConnected(true);
       this.reconnectDelay = 1000;
 
       // The stop at the end of a trial may have been lost with the connection
@@ -93,7 +99,7 @@ export class Esp32Client {
 
     this.ws.addEventListener("close", () => {
       console.log("[ESP32] Disconnected");
-      this.connected = false;
+      this.setConnected(false);
       this.ws = null;
       this.scheduleReconnect();
     });
@@ -138,6 +144,12 @@ export class Esp32Client {
   sendResetCount() {
     recordEncounter(this.lastShakeCount);
     return this.sendCommand("resetCount");
+  }
+
+  private setConnected(connected: boolean) {
+    if (connected === this.connected) return;
+    this.connected = connected;
+    for (const handler of this.connectionHandlers) handler(connected);
   }
 
   private handleStatusUpdate(status: Esp32Status) {
