@@ -72,11 +72,13 @@ Set shake frequency, amplitude, and duration from the dashboard. The device will
 
 A small transparent window for Windows that stays on top of other windows. It shows the estimated shake count, a button to start or stop the shaker, and a **!** button that marks a monster encounter and resets the count. It connects to the dashboard server, so the server must be running.
 
-1. On Windows with [Rust](https://rustup.rs) and [Bun](https://bun.sh), run `bun install` and `bun run tauri build` in `overlay/`. Then run the installer from `overlay/src-tauri/target/release/bundle/nsis/`.
+1. Download [the latest installer](https://github.com/1-Felix/digi-shaker/releases/latest/download/Digi-Shaker-Overlay-Setup.exe) and run it.
 2. Enter the dashboard address, for example `192.168.0.10:3982`, and press Enter.
 3. Drag the overlay to the corner you want. It opens there next time.
 
 To hide it, change the address, or quit, right-click its tray icon.
+
+When a new release is out, a green button appears next to the count. Click it to update. Every change to `overlay/` on `main` becomes a release. Raise the minor version in `overlay/src-tauri/Cargo.toml` for a new feature. The release workflow sets the last number.
 
 ## WebSocket Protocol
 
