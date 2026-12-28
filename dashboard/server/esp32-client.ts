@@ -4,6 +4,10 @@ import { isReboot, shouldAutoResume, ResumeRateLimiter } from "./auto-resume";
 
 type StatusHandler = (status: Esp32Status) => void;
 
+// "ending" lasts from endTrial() until the shaker is seen to stand still. A
+// crash or a lost connection can hide the end of the trial's shake until then.
+type TrialState = "none" | "running" | "ending";
+
 export interface Esp32Status {
   type: "status";
   state: "idle" | "shaking" | "resting" | "tuning";
@@ -29,6 +33,7 @@ export class Esp32Client {
   private sessionStartCount = 0;
   private sessionStartTime = 0;
   private resumeLimiter = new ResumeRateLimiter();
+  private trial: TrialState = "none";
 
   constructor(private host: string, private port = 81) {}
 
@@ -60,6 +65,9 @@ export class Esp32Client {
       console.log("[ESP32] Connected");
       this.connected = true;
       this.reconnectDelay = 1000;
+
+      // The stop at the end of a trial may have been lost with the connection
+      if (this.trial === "ending") this.sendCommand("stop");
 
       // Resend last-known config
       const config = getLastConfig();
@@ -102,12 +110,25 @@ export class Esp32Client {
   }
 
   sendCommand(action: string) {
+    if (action === "start" && this.trial === "ending") this.trial = "none";
     return this.send({ type: "command", action });
   }
 
   sendConfig(params: ShakeParams) {
     saveConfig(params);
     return this.send({ type: "config", params });
+  }
+
+  /** Sends trial settings without saving them, so any fallback restores the user's own. */
+  beginTrial(params: ShakeParams) {
+    this.trial = "running";
+    return this.send({ type: "config", params });
+  }
+
+  endTrial() {
+    this.trial = "ending";
+    const config = getLastConfig();
+    if (config) this.sendConfig(config);
   }
 
   sendTuneAngle(angle: number) {
@@ -133,7 +154,9 @@ export class Esp32Client {
     if (status.state === "shaking" && prevState !== "shaking" && prevState !== null) {
       this.sessionStartCount = status.stepCount;
       this.sessionStartTime = Date.now();
-      this.activeSessionId = recordSessionStart(this.sessionStartCount, status.params);
+      this.activeSessionId = recordSessionStart(
+        this.sessionStartCount, status.params, this.trial !== "none",
+      );
     }
 
     // Session ended: shaking → resting/idle
@@ -152,6 +175,8 @@ export class Esp32Client {
       const reason = status.resetReason ? ` (reset reason: ${status.resetReason})` : "";
       if (!shouldAutoResume(prevState, status.state)) {
         console.log(`[ESP32] Reboot detected${reason}, no shake to resume (was ${prevState ?? "unknown"})`);
+      } else if (this.trial !== "none") {
+        console.log(`[ESP32] Reboot interrupted a trial${reason}, staying idle`);
       } else if (this.resumeLimiter.tryAcquire(Date.now())) {
         console.log(`[ESP32] Reboot interrupted a shake${reason} — auto-resuming`);
         const config = getLastConfig();
@@ -160,6 +185,10 @@ export class Esp32Client {
       } else {
         console.log(`[ESP32] Reboot interrupted a shake${reason} — auto-resume limit reached, staying idle`);
       }
+    }
+
+    if (this.trial === "ending" && (status.state === "idle" || status.state === "tuning")) {
+      this.trial = "none";
     }
   }
 
