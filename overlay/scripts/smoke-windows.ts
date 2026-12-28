@@ -201,7 +201,9 @@ try {
   check("a battle melody stops the shaker and shows the battle", (await count()) === battleAt && (await label()) === "Encounter! Stopped");
   photograph("4-battle");
   await showsLabel("Encounter! Saved");
-  check("the encounter is saved and the count resets by itself", (await count()) === 0);
+  // The status that reports the save still has the old count, and the shaker's next one has the new count.
+  await until("the count to reset by itself", async () => (await count()) === 0);
+  check("the encounter is saved and the count resets by itself", true);
   photograph("5-saved");
   const lastCount = await count();
 
