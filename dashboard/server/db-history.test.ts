@@ -1,10 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "shaker-test-"));
-const { recordSessionStart, recordSessionEnd, getHistory } = await import("./db");
+const { default: db, recordSessionStart, recordSessionEnd, getHistory } = await import("./db");
+
+// Bun shares ./db, and its database, between test files
+beforeEach(() => db.exec("DELETE FROM sessions"));
 
 describe("getHistory", () => {
   test("crash sessions with reset counters do not produce negative totals", () => {
