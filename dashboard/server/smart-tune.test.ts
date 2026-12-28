@@ -179,7 +179,7 @@ describe("leaving a trial early", () => {
 
   const routes: Record<string, [arrange: (w: World) => void, act: (w: World) => void]> = {
     "the ESP32 never takes the trial settings": [prepare, () => jest.advanceTimersByTime(10_000)],
-    "the shaker never starts": [command, (w) => { w.report("idle", 1000); jest.advanceTimersByTime(10_000); }],
+    "the shaker never starts": [command, (w) => { w.report("idle", 1000); jest.advanceTimersByTime(10_000); w.report("idle", 1000); }],
     "the shake is too short": [shaking, (w) => w.report("idle", 1000 + 0.94 * TRIAL_SHAKES)],
     "the shake is too long": [shaking, (w) => w.report("resting", 1000 + 1.06 * TRIAL_SHAKES)],
     "the settings change": [shaking, (w) => w.report("shaking", 1200, { params: saved })],
@@ -278,6 +278,28 @@ describe("a trial that is too violent", () => {
     report("idle", 0, { uptimeMs: 2_000 });
     report("shaking", 100, { uptimeMs: 20_000 });
     report("idle", 0, { uptimeMs: 8_000, resetReason: "brownout" });
+    expect(isRepeated(tune)).toBe(false);
+  });
+
+  test("is recognized when the crash comes before the first shake and the ESP32 is slow to return", () => {
+    const { tune, report } = setup();
+    tune.start();
+    tune.runTrial();
+    report("idle", 1000);
+    jest.advanceTimersByTime(20_000);
+    expect(tune.view().phase).toBe("shaking");
+    report("idle", 0, { uptimeMs: 900, resetReason: "brownout", params: saved });
+    expect(isRepeated(tune)).toBe(false);
+  });
+
+  test("is recognized when the ESP32 has been up longer after the crash than before it", () => {
+    const { tune, report } = setup();
+    tune.start();
+    tune.runTrial();
+    report("idle", 0, { uptimeMs: 2_000 });
+    report("shaking", 2, { uptimeMs: 3_000 });
+    jest.advanceTimersByTime(20_000);
+    report("idle", 0, { uptimeMs: 6_000, resetReason: "brownout", params: saved });
     expect(isRepeated(tune)).toBe(false);
   });
 

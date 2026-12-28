@@ -32,7 +32,7 @@ The hill climb is simpler and its median is close, but it gets stuck in one of t
 
 ### 2. Stop at 3% expected gain
 
-The tuner proposes no further trial when the best candidate is expected to gain less than 3%. In the simulation that takes a median of 5 trials. The user can finish earlier at any time.
+The tuner proposes no further trial when the best candidate is expected to gain less than 3%. In the simulation that takes a median of 5 trials when tuning starts from the five screenshot settings. It takes more when the Digivice registers few of the shakes, because noise then looks like a gain. The user can finish earlier at any time.
 
 Settings within 3% of the highest measured rate count as a tie, and the gentlest of them wins. The servo cannot follow a wide swing at 8 Hz, so a larger amplitude can cost power and gain nothing.
 
@@ -54,6 +54,8 @@ A trial stays within 1 Hz and a factor of 1.5 in amplitude of a setting that has
 ### 5. Trial settings are never saved
 
 The `config` table keeps the user's own settings during tuning. The server sends trial settings to the ESP32 without saving them and restores the saved ones after each trial. A server restart or a reconnect therefore falls back to the user's settings. If the settings that the ESP32 reports stop matching the trial, the trial is void.
+
+A crashed ESP32 does not close its connection, so the server drops a connection that sends no status for 5 seconds and reconnects. The first status afterwards shows whether the ESP32 rebooted during the trial. A server that restarts during a trial finds the open trial session in the database and stops the shaker.
 
 ### 6. Other controls during a trial
 

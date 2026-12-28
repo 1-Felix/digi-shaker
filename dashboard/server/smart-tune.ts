@@ -21,7 +21,10 @@ type State =
   /** Waiting for an idle status with the trial settings. */
   | { phase: "preparing"; params: ShakeParams }
   /** `seen` turns true with the first status that says "shaking". */
-  | { phase: "shaking"; params: ShakeParams; startSteps: number; uptimeMs: number; seen: boolean }
+  | {
+      phase: "shaking"; params: ShakeParams; startSteps: number;
+      startedAtMs: number; uptimeMs: number; seen: boolean;
+    }
   /** Waiting for the user to read the Digivice. */
   | { phase: "reading"; params: ShakeParams; startSteps: number; oscillations: number };
 
@@ -74,7 +77,7 @@ export class SmartTune {
   private unstable: Setting[] = [];
   private previous: Setting | null = null;
   private notice: string | null = null;
-  private responseTimer: ReturnType<typeof setTimeout> | undefined;
+  private confirmTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private shaker: Shaker,
@@ -129,7 +132,10 @@ export class SmartTune {
     this.shaker.sendCommand("stop");
     this.shaker.beginTrial(params);
     this.enter({ phase: "preparing", params });
-    this.voidUnlessAnswered("The shaker did not confirm the trial settings, so the trial did not start.");
+    this.confirmTimer = setTimeout(
+      () => this.voidTrial("The shaker did not confirm the trial settings, so the trial did not start."),
+      RESPONSE_TIMEOUT_MS,
+    );
   }
 
   onStatus(status: Esp32Status) {
@@ -140,13 +146,14 @@ export class SmartTune {
         this.shaker.sendCommand("start");
         this.enter({
           phase: "shaking", params: state.params,
-          startSteps: status.stepCount, uptimeMs: status.uptimeMs, seen: false,
+          startSteps: status.stepCount, startedAtMs: Date.now(), uptimeMs: status.uptimeMs, seen: false,
         });
-        this.voidUnlessAnswered("The shaker did not start.");
         return;
 
-      case "shaking":
-        if (isReboot(state.uptimeMs, status.uptimeMs)) {
+      case "shaking": {
+        const trialAgeMs = Date.now() - state.startedAtMs;
+        // An ESP32 that has been up for less time than the trial booted during it
+        if (isReboot(state.uptimeMs, status.uptimeMs) || status.uptimeMs < trialAgeMs) {
           this.voidAfterReboot(state.params, status.resetReason);
           return;
         }
@@ -157,11 +164,13 @@ export class SmartTune {
         state.uptimeMs = status.uptimeMs;
         if (status.state === "shaking") {
           state.seen = true;
-          clearTimeout(this.responseTimer);
         } else if (state.seen) {
           this.completeTrial(state.params, state.startSteps, status.stepCount - state.startSteps);
+        } else if (trialAgeMs >= RESPONSE_TIMEOUT_MS) {
+          this.voidTrial("The shaker did not start.");
         }
         return;
+      }
 
       case "reading":
         if (status.state === "shaking") {
@@ -273,12 +282,8 @@ export class SmartTune {
     this.enter({ phase: "off" });
   }
 
-  private voidUnlessAnswered(notice: string) {
-    this.responseTimer = setTimeout(() => this.voidTrial(notice), RESPONSE_TIMEOUT_MS);
-  }
-
   private enter(state: State, notice: string | null = null) {
-    clearTimeout(this.responseTimer);
+    clearTimeout(this.confirmTimer);
     this.state = state;
     this.notice = notice;
     this.onChange();

@@ -28,7 +28,7 @@ const boot = () => ({
 });
 
 let device = boot();
-let resetReason = "poweron";
+let resetReason = process.env.RESET_REASON ?? "poweron";
 let bootedAt = performance.now();
 let digiviceSteps = 0;
 const clients = new Set<ServerWebSocket<unknown>>();

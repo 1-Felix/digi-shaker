@@ -1,5 +1,5 @@
 import type { ShakeParams } from "./db";
-import { getLastConfig, saveConfig, recordSessionStart, recordSessionEnd, recordEncounter } from "./db";
+import { closeInterruptedTrial, getLastConfig, saveConfig, recordSessionStart, recordSessionEnd, recordEncounter } from "./db";
 import { isReboot, shouldAutoResume, ResumeRateLimiter } from "./auto-resume";
 
 type StatusHandler = (status: Esp32Status) => void;
@@ -35,9 +35,13 @@ export class Esp32Client {
   private sessionStartCount = 0;
   private sessionStartTime = 0;
   private resumeLimiter = new ResumeRateLimiter();
-  private trial: TrialState = "none";
+  private trial: TrialState;
+  private silenceTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private host: string, private port = 81) {}
+  constructor(private host: string, private port = 81, private maxSilenceMs = 5000) {
+    // A server that restarts during a trial still has to stop the shaker
+    this.trial = closeInterruptedTrial() ? "ending" : "none";
+  }
 
   get isConnected() {
     return this.connected;
@@ -71,6 +75,7 @@ export class Esp32Client {
       console.log("[ESP32] Connected");
       this.setConnected(true);
       this.reconnectDelay = 1000;
+      this.expectStatus();
 
       // The stop at the end of a trial may have been lost with the connection
       if (this.trial === "ending") this.sendCommand("stop");
@@ -87,6 +92,7 @@ export class Esp32Client {
       try {
         const data = JSON.parse(String(event.data));
         if (data.type === "status") {
+          this.expectStatus();
           this.handleStatusUpdate(data);
           for (const handler of this.statusHandlers) {
             handler(data);
@@ -99,6 +105,7 @@ export class Esp32Client {
 
     this.ws.addEventListener("close", () => {
       console.log("[ESP32] Disconnected");
+      clearTimeout(this.silenceTimer);
       this.setConnected(false);
       this.ws = null;
       this.scheduleReconnect();
@@ -144,6 +151,15 @@ export class Esp32Client {
   sendResetCount() {
     recordEncounter(this.lastShakeCount);
     return this.sendCommand("resetCount");
+  }
+
+  /** A crashed ESP32 does not close its connection. It only stops sending statuses. */
+  private expectStatus() {
+    clearTimeout(this.silenceTimer);
+    this.silenceTimer = setTimeout(() => {
+      console.log(`[ESP32] No status for ${this.maxSilenceMs / 1000}s, dropping the connection`);
+      this.ws?.terminate();
+    }, this.maxSilenceMs);
   }
 
   private setConnected(connected: boolean) {

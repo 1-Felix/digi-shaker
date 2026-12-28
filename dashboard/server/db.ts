@@ -145,6 +145,14 @@ export function recordSessionEnd(sessionId: number, shakeCountEnd: number, durat
   `).run(shakeCountEnd, durationS, sessionId);
 }
 
+/** Closes the trial session that a server restart left open. Returns whether there was one. */
+export function closeInterruptedTrial(): boolean {
+  return db.query(`
+    UPDATE sessions SET ended_at = datetime('now'), shake_count_end = shake_count_start, duration_s = 0
+    WHERE is_trial = 1 AND ended_at IS NULL
+  `).run().changes > 0;
+}
+
 export function recordEncounter(shakeCount: number) {
   db.query("INSERT INTO encounters (shake_count) VALUES (?)").run(shakeCount);
 }

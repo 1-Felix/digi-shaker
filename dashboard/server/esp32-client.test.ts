@@ -29,7 +29,7 @@ async function until(condition: () => boolean) {
 }
 
 /** A WebSocket server in place of the ESP32, and a client connected to it. */
-async function connect() {
+async function connect(maxSilenceMs?: number) {
   const received: Array<Record<string, unknown>> = [];
   let socket: ServerWebSocket<unknown> | null = null;
   const server = Bun.serve({
@@ -41,16 +41,18 @@ async function connect() {
       close() { socket = null; },
     },
   });
-  const client = new Esp32Client("localhost", server.port);
+  const client = new Esp32Client("localhost", server.port, maxSilenceMs);
   let statuses = 0;
   client.onStatus(() => statuses++);
   client.connect();
-  await until(() => client.isConnected && received.length > 0);
-  received.length = 0;
+  await until(() => client.isConnected && received.some((m) => m.type === "config"));
+  const greeting = received.splice(0);
 
   return {
     client,
     received,
+    /** What the ESP32 received when the client connected. */
+    greeting,
     async report(state: Esp32Status["state"], uptimeMs: number, stepCount = 0) {
       const before = statuses;
       const status: Esp32Status = {
@@ -72,6 +74,21 @@ test("reports each connection change once", async () => {
   client.onConnectionChange((connected) => changes.push(connected));
   await drop();
   await until(() => client.isConnected);
+  expect(changes).toEqual([false, true]);
+});
+
+test("reconnects when the ESP32 goes silent without closing the connection", async () => {
+  const { client, report } = await connect(300);
+  const changes: boolean[] = [];
+  client.onConnectionChange((connected) => changes.push(connected));
+
+  for (let i = 0; i < 4; i++) {
+    await Bun.sleep(100);
+    await report("idle", 1000 + i);
+  }
+  expect(changes).toEqual([]);
+
+  await until(() => changes.length === 2);
   expect(changes).toEqual([false, true]);
 });
 
@@ -144,5 +161,18 @@ describe("a trial", () => {
     await report("shaking", 9000);
     await report("idle", 100);
     await until(() => received.some((m) => m.action === "start"));
+  });
+
+  test("that a server restart interrupted is stopped on connect, once", async () => {
+    const { client, report } = await connect();
+    client.beginTrial(trial);
+    await report("idle", 1000);
+    await report("shaking", 1500);
+
+    const restarted = await connect();
+    expect(restarted.greeting).toEqual([stop, { type: "config", params: saved }]);
+
+    const restartedAgain = await connect();
+    expect(restartedAgain.greeting).toEqual([{ type: "config", params: saved }]);
   });
 });
