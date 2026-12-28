@@ -19,5 +19,5 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Run a full tuning session in the browser against a simulated shaker
+- [x] 4.1 Run a full tuning session in the browser against a simulated shaker
 - [ ] 4.2 Run a tuning session on the real shaker

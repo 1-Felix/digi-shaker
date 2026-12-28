@@ -80,6 +80,21 @@ describe("recommend", () => {
     expect(next).toBeNull();
   });
 
+  test("prefers the gentler of two settings that register about the same", () => {
+    const tie = [observed(40, 8, 0.56), observed(15, 8, 0.55)];
+    expect(recommend(tie, current, limits).best).toMatchObject({ amplitude: 15, frequency: 8 });
+
+    const clearWin = [observed(40, 8, 0.75), observed(15, 8, 0.45)];
+    expect(recommend(clearWin, current, limits).best).toMatchObject({ amplitude: 40, frequency: 8 });
+  });
+
+  test("proposes a trial when the only measurement is gentler than any setting it can try", () => {
+    const { next } = recommend([observed(3, 0.5, 0.2)], current, limits);
+    expect(next).not.toBeNull();
+    expect(next!.amplitude).toBeLessThanOrEqual(7);
+    expect(next!.frequency).toBeLessThanOrEqual(3);
+  });
+
   test("stops by itself close to the best setting", () => {
     const { best, proposals } = tune(shaker);
     const rate = (s: Setting) => 60 * s.frequency * shaker(s);

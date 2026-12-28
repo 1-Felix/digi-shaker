@@ -11,6 +11,10 @@ The system SHALL propose the amplitude and frequency with the highest expected i
 - **WHEN** no allowed setting is expected to gain at least 3%
 - **THEN** the system SHALL propose no trial and SHALL offer the best measured setting
 
+#### Scenario: Near tie
+- **WHEN** several measured settings are within 3% of the highest rate
+- **THEN** the best setting SHALL be the one with the lowest amplitude times frequency
+
 ### Requirement: Safety limits
 A proposed setting SHALL stay within 1 Hz and a factor of 1.5 in amplitude of a measured setting, within 0° to 180° of servo travel, and at or below 8 Hz.
 

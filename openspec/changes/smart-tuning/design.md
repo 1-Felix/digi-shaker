@@ -24,7 +24,7 @@ The real step rate is `frequency × ratio × duty cycle`. The ratio is the share
 
 | Strategy | Before tuning | After 2 trials | After 4 trials |
 | --- | --- | --- | --- |
-| Gaussian process | 81% (69%) | 100% (90%) | 100% (96%) |
+| Gaussian process | 81% (69%) | 99% (89%) | 100% (96%) |
 | Hill climb | 81% (70%) | 97% (72%) | 98% (72%) |
 | Random settings | 81% (70%) | 87% (72%) | 90% (74%) |
 
@@ -33,6 +33,8 @@ The hill climb is simpler and its median is close, but it gets stuck in one of t
 ### 2. Stop at 3% expected gain
 
 The tuner proposes no further trial when the best candidate is expected to gain less than 3%. In the simulation that takes a median of 5 trials. The user can finish earlier at any time.
+
+Settings within 3% of the highest measured rate count as a tie, and the gentlest of them wins. The servo cannot follow a wide swing at 8 Hz, so a larger amplitude can cost power and gain nothing.
 
 ### 3. Limit each step
 

@@ -23,7 +23,7 @@ export interface Estimate extends Setting {
 }
 
 export interface Recommendation {
-  /** Best setting among those measured, or null before the first measurement. */
+  /** Gentlest of the measured settings that tie for the highest rate, or null before the first measurement. */
   best: Estimate | null;
   /** Next setting to measure, or null when another trial is not worth it. */
   next: Estimate | null;
@@ -43,8 +43,11 @@ const RUN_SD = 0.03;
 /** A trial moves at most this far from a setting that has already run. */
 const MAX_FREQUENCY_STEP = 1;
 const MAX_AMPLITUDE_FACTOR = 1.5;
-/** Stop when the best candidate is expected to gain less than this fraction. */
-const MIN_EXPECTED_GAIN = 0.03;
+/** A smaller relative gain is worth neither another trial nor a more violent setting. */
+const MIN_GAIN = 0.03;
+
+/** Proportional to the peak speed that the servo is asked for. */
+const violence = (s: Setting) => s.amplitude * s.frequency;
 
 function kernel(a: Setting, b: Setting): number {
   const da = Math.log(a.amplitude / b.amplitude) / LOG_AMPLITUDE_SCALE;
@@ -139,16 +142,20 @@ export function recommend(
   }
 
   const predict = fit(observations);
-  const best = observations.filter(allowed).map(predict)
-    .reduce<Estimate | null>((a, b) => (a && a.stepsPerMin >= b.stepsPerMin ? a : b), null);
-  const incumbent = best?.stepsPerMin ?? 0;
+  const measured = observations.filter(allowed).map(predict);
+  const incumbent = Math.max(0, ...measured.map((e) => e.stepsPerMin));
+  const best = measured
+    .filter((e) => e.stepsPerMin >= (1 - MIN_GAIN) * incumbent)
+    .reduce<Estimate | null>((a, b) => (a && violence(a) <= violence(b) ? a : b), null);
 
+  // A measurement gentler than the grid counts as the grid's gentlest setting,
+  // because otherwise nothing would be within reach of it
   const nearMeasured = (s: Setting) => observations.some((o) =>
-    Math.abs(s.frequency - o.frequency) <= MAX_FREQUENCY_STEP &&
-    Math.abs(Math.log(s.amplitude / o.amplitude)) <= Math.log(MAX_AMPLITUDE_FACTOR) + 1e-9);
+    Math.abs(s.frequency - Math.max(o.frequency, FREQUENCIES[0])) <= MAX_FREQUENCY_STEP &&
+    Math.abs(Math.log(s.amplitude / Math.max(o.amplitude, AMPLITUDES[0]))) <= Math.log(MAX_AMPLITUDE_FACTOR) + 1e-9);
 
   let next: Estimate | null = null;
-  let bestGain = MIN_EXPECTED_GAIN * incumbent;
+  let bestGain = MIN_GAIN * incumbent;
   for (const amplitude of AMPLITUDES) {
     if (amplitude > limits.maxAmplitude) continue;
     for (const frequency of FREQUENCIES) {
