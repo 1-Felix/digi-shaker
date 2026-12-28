@@ -1,0 +1,56 @@
+## ADDED Requirements
+
+### Requirement: Proposing a setting
+The system SHALL propose the amplitude and frequency with the highest expected improvement in real steps per minute, based on the calibrations stored for the current center angle.
+
+#### Scenario: No calibration for this center angle
+- **WHEN** the user starts smart tuning and no calibration exists for the current center angle
+- **THEN** the first proposal SHALL be the current setting
+
+#### Scenario: No further gain expected
+- **WHEN** no allowed setting is expected to gain at least 3%
+- **THEN** the system SHALL propose no trial and SHALL offer the best measured setting
+
+### Requirement: Safety limits
+A proposed setting SHALL stay within 1 Hz and a factor of 1.5 in amplitude of a measured setting, within 0° to 180° of servo travel, and at or below 8 Hz.
+
+#### Scenario: A trial resets the ESP32
+- **WHEN** the ESP32 reboots during a trial because of a brownout, a panic, or a watchdog
+- **THEN** the trial SHALL end, the shaker SHALL stay idle, and settings with at least that amplitude and frequency SHALL not be proposed again until tuning ends
+
+#### Scenario: The user rejects a setting
+- **WHEN** the user marks the proposed or running setting as too rough
+- **THEN** the shaker SHALL stop and the same exclusion SHALL apply
+
+### Requirement: Running a trial
+A trial SHALL be one uninterrupted 60 second shake. The system SHALL stop the shaker after it, restore the saved settings, and ask for the Digivice's step count.
+
+#### Scenario: Submitting a reading
+- **WHEN** the user submits a whole number from 0 to the oscillation count
+- **THEN** the system SHALL store it as a calibration and make a new proposal
+
+#### Scenario: Stop during a trial
+- **WHEN** any client sends `stop` or `resetCount` during a trial
+- **THEN** the trial SHALL end without a stored calibration, and the command SHALL still take effect
+
+#### Scenario: Settings change during a trial
+- **WHEN** any client sends `config` during a trial
+- **THEN** the system SHALL refuse it with an error
+
+### Requirement: Applying the result
+The system SHALL save trial settings only when the user finishes tuning.
+
+#### Scenario: Finish
+- **WHEN** the user finishes tuning
+- **THEN** the best measured amplitude and frequency SHALL be saved and sent to the shaker, with center angle, shake duration, and rest duration unchanged
+
+#### Scenario: Cancel
+- **WHEN** the user cancels tuning
+- **THEN** the settings from before tuning SHALL remain in force
+
+#### Scenario: Undo
+- **WHEN** the user undoes the last result
+- **THEN** the settings from before tuning SHALL be saved and sent again
+
+### Requirement: Recent average
+The panel SHALL show the average shake rate and the estimated real step rate over the last seven days, both per minute including rest. Trial runs SHALL not count.
