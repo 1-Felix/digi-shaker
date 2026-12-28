@@ -2,7 +2,7 @@
 
 - [x] 1.1 Write `recommend()` in `server/optimizer.ts`
 - [x] 1.2 Compare strategies in `scripts/simulate-tuning.ts`
-- [ ] 1.3 Test the proposal rules and safety limits
+- [x] 1.3 Test the proposal rules and safety limits
 
 ## 2. Server
 
