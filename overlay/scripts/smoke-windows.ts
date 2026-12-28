@@ -105,7 +105,7 @@ function check(what: string, passed: boolean) {
 
 const device = start([process.execPath, "scripts/fake-esp32.ts"], root, { PORT: "18181" });
 const dashboard = start([process.execPath, "server/index.ts"], join(root, "../dashboard"), {
-  PORT: "13982", ESP32_HOST: "127.0.0.1", ESP32_PORT: "18181", DATA_DIR: mkdtempSync(join(tmpdir(), "shaker-")),
+  PORT: "14982", ESP32_HOST: "127.0.0.1", ESP32_PORT: "18181", DATA_DIR: mkdtempSync(join(tmpdir(), "shaker-")),
 });
 const overlay = start([exe], root, {
   WEBVIEW2_USER_DATA_FOLDER: mkdtempSync(join(tmpdir(), "overlay-")),
@@ -128,7 +128,7 @@ try {
   photograph("1-address");
 
   check("the address field has focus", await page.evaluate("document.activeElement?.tagName === 'INPUT'"));
-  await page.type("127.0.0.1:13982");
+  await page.type("127.0.0.1:14982");
   await page.enter();
   await showsLabel("Idle");
   check("it connects and shows the idle shaker", (await count()) === 0);
