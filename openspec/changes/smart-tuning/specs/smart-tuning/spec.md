@@ -27,11 +27,19 @@ A proposed setting SHALL stay within 1 Hz and a factor of 1.5 in amplitude of a 
 - **THEN** the shaker SHALL stop and the same exclusion SHALL apply
 
 ### Requirement: Running a trial
-A trial SHALL be one uninterrupted 60 second shake. The system SHALL stop the shaker after it, restore the saved settings, and ask for the Digivice's step count.
+A trial SHALL start only after the user enters the Digivice's total step count. It SHALL be one uninterrupted 60 second shake. The system SHALL stop the shaker after it, restore the saved settings, and ask for the total step count again.
 
 #### Scenario: Submitting a reading
-- **WHEN** the user submits a whole number from 0 to the oscillation count
-- **THEN** the system SHALL store it as a calibration and make a new proposal
+- **WHEN** the user submits a total that is 0 to the oscillation count higher than the total before the trial
+- **THEN** the system SHALL store the difference as a calibration and make a new proposal
+
+#### Scenario: Implausible reading
+- **WHEN** the total after the trial is lower than the one before it, or higher by more than the oscillation count
+- **THEN** the system SHALL refuse it, say why, and let the user correct both totals
+
+#### Scenario: Next trial
+- **WHEN** the user has entered a total before
+- **THEN** the system SHALL fill in the last one as the start of the next trial, let the user change it, and ask for an update if the shaker has moved since
 
 #### Scenario: Stop during a trial
 - **WHEN** any client sends `stop` or `resetCount` during a trial

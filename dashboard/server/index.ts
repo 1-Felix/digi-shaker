@@ -128,18 +128,23 @@ function sendError(ws: ServerWebSocket<unknown>, message: string) {
   ws.send(JSON.stringify({ type: "error", message }));
 }
 
-function handleSmartTune(ws: ServerWebSocket<unknown>, data: { action?: unknown; steps?: unknown }) {
+function handleSmartTune(
+  ws: ServerWebSocket<unknown>,
+  data: { action?: unknown; digiviceStart?: unknown; digiviceEnd?: unknown },
+) {
+  const count = (value: unknown) => (typeof value === "number" ? value : NaN);
   switch (data.action) {
     case "start": smartTune.start(); break;
-    case "runTrial":
-      if (esp32.isConnected) smartTune.runTrial();
-      else sendError(ws, ESP32_OFFLINE);
+    case "runTrial": {
+      const refusal = esp32.isConnected ? smartTune.runTrial(count(data.digiviceStart)) : ESP32_OFFLINE;
+      if (refusal) sendError(ws, refusal);
       break;
+    }
     case "tooRough": smartTune.tooRough(); break;
     case "discard": smartTune.discard(); break;
     case "cancel": smartTune.cancel(); break;
     case "submit": {
-      const refusal = smartTune.submit(typeof data.steps === "number" ? data.steps : NaN);
+      const refusal = smartTune.submit(count(data.digiviceStart), count(data.digiviceEnd));
       if (refusal) sendError(ws, refusal);
       else broadcast(calibrationMessage());
       break;

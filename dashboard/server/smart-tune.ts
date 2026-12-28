@@ -1,5 +1,5 @@
 // Runs the smart tuning trials. The shaker cannot see how many steps the
-// Digivice counts, so every trial ends with the user reading that number.
+// Digivice counts, so the user reads its step count before and after each trial.
 import type { ShakeParams } from "./db";
 import type { Esp32Client, Esp32Status } from "./esp32-client";
 import { isReboot } from "./auto-resume";
@@ -19,14 +19,17 @@ type State =
   | { phase: "off" }
   | { phase: "ready" }
   /** Waiting for an idle status with the trial settings. */
-  | { phase: "preparing"; params: ShakeParams }
+  | { phase: "preparing"; params: ShakeParams; digiviceStart: number }
   /** `seen` turns true with the first status that says "shaking". */
   | {
-      phase: "shaking"; params: ShakeParams; startSteps: number;
+      phase: "shaking"; params: ShakeParams; digiviceStart: number; startSteps: number;
       startedAtMs: number; uptimeMs: number; seen: boolean;
     }
   /** Waiting for the user to read the Digivice. */
-  | { phase: "reading"; params: ShakeParams; startSteps: number; oscillations: number };
+  | {
+      phase: "reading"; params: ShakeParams; digiviceStart: number;
+      startSteps: number; oscillations: number;
+    };
 
 export interface SmartTuneView {
   phase: State["phase"];
@@ -37,10 +40,14 @@ export interface SmartTuneView {
   trial: {
     amplitude: number;
     frequency: number;
+    /** The Digivice's step count before the trial. `startSteps` is the shaker's own count. */
+    digiviceStart: number;
     startSteps: number | null;
     expectedOscillations: number;
     oscillations: number | null;
   } | null;
+  /** The last step count the user entered. It is outdated once the shaker has moved again. */
+  digiviceCount: { steps: number; outdated: boolean } | null;
   /** What undo goes back to. */
   previous: Setting | null;
   /** Why the last trial ended early or does not count. */
@@ -68,6 +75,10 @@ function sameParams(a: ShakeParams, b: ShakeParams): boolean {
     a.shakeDuration === b.shakeDuration && a.restDuration === b.restDuration;
 }
 
+function isStepCount(count: number): boolean {
+  return Number.isSafeInteger(count) && count >= 0;
+}
+
 function expectedOscillations(params: ShakeParams): number {
   return params.frequency * params.shakeDuration;
 }
@@ -76,6 +87,7 @@ export class SmartTune {
   private state: State = { phase: "off" };
   private unstable: Setting[] = [];
   private previous: Setting | null = null;
+  private digiviceCount: SmartTuneView["digiviceCount"] = null;
   private notice: string | null = null;
   private confirmTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -105,10 +117,12 @@ export class SmartTune {
       trial: "params" in state ? {
         amplitude: state.params.amplitude,
         frequency: state.params.frequency,
+        digiviceStart: state.digiviceStart,
         startSteps: "startSteps" in state ? state.startSteps : null,
         expectedOscillations: expectedOscillations(state.params),
         oscillations: "oscillations" in state ? state.oscillations : null,
       } : null,
+      digiviceCount: this.digiviceCount,
       previous: this.previous,
       notice: this.notice,
     };
@@ -118,10 +132,13 @@ export class SmartTune {
     if (this.state.phase === "off") this.enter({ phase: "ready" });
   }
 
-  runTrial() {
-    if (this.state.phase !== "ready") return;
+  /** Takes the Digivice's step count before the trial. Returns the reason when it cannot start. */
+  runTrial(digiviceStart: number): string | null {
+    if (this.state.phase !== "ready") return "Smart tuning is not ready for a trial";
     const { next } = this.recommendation();
-    if (!next) return;
+    if (!next) return "No setting is left to try";
+    if (!isStepCount(digiviceStart)) return "Enter the Digivice's step count first";
+    this.digiviceCount = { steps: digiviceStart, outdated: false };
     const params: ShakeParams = {
       center: this.store.getConfig().center,
       amplitude: next.amplitude,
@@ -131,21 +148,26 @@ export class SmartTune {
     };
     this.shaker.sendCommand("stop");
     this.shaker.beginTrial(params);
-    this.enter({ phase: "preparing", params });
+    this.enter({ phase: "preparing", params, digiviceStart });
     this.confirmTimer = setTimeout(
       () => this.voidTrial("The shaker did not confirm the trial settings, so the trial did not start."),
       RESPONSE_TIMEOUT_MS,
     );
+    return null;
   }
 
   onStatus(status: Esp32Status) {
+    if (status.state === "shaking" && this.digiviceCount?.outdated === false) {
+      this.digiviceCount = { ...this.digiviceCount, outdated: true };
+      this.onChange();
+    }
     const { state } = this;
     switch (state.phase) {
       case "preparing":
         if (status.state !== "idle" || !sameParams(status.params, state.params)) return;
         this.shaker.sendCommand("start");
         this.enter({
-          phase: "shaking", params: state.params,
+          phase: "shaking", params: state.params, digiviceStart: state.digiviceStart,
           startSteps: status.stepCount, startedAtMs: Date.now(), uptimeMs: status.uptimeMs, seen: false,
         });
         return;
@@ -165,7 +187,9 @@ export class SmartTune {
         if (status.state === "shaking") {
           state.seen = true;
         } else if (state.seen) {
-          this.completeTrial(state.params, state.startSteps, status.stepCount - state.startSteps);
+          this.completeTrial(
+            state.params, state.digiviceStart, state.startSteps, status.stepCount - state.startSteps,
+          );
         } else if (trialAgeMs >= RESPONSE_TIMEOUT_MS) {
           this.voidTrial("The shaker did not start.");
         }
@@ -195,16 +219,25 @@ export class SmartTune {
     }
   }
 
-  /** Stores the reading. Returns the reason when it cannot. */
-  submit(steps: number): string | null {
+  /**
+   * Stores the steps between two Digivice step counts. Returns the reason when it cannot.
+   * The start is passed again because the user can correct it.
+   */
+  submit(digiviceStart: number, digiviceEnd: number): string | null {
     if (this.state.phase !== "reading") return "No trial is waiting for a step count";
     const { params, oscillations } = this.state;
-    if (!Number.isInteger(steps) || steps < 0 || steps > oscillations) {
-      return `Enter a whole number from 0 to ${oscillations}`;
+    if (!isStepCount(digiviceStart) || !isStepCount(digiviceEnd)) {
+      return "Enter both step counts as whole numbers";
+    }
+    const steps = digiviceEnd - digiviceStart;
+    if (steps < 0) return "The step count after the run is lower than before it";
+    if (steps > oscillations) {
+      return `That is ${steps} steps, but the shaker made only ${oscillations} shakes`;
     }
     this.store.insertCalibration(
       oscillations, steps, params.center, params.amplitude, params.frequency, params.shakeDuration,
     );
+    this.digiviceCount = { steps: digiviceEnd, outdated: false };
     this.enter({ phase: "ready" });
     return null;
   }
@@ -244,14 +277,16 @@ export class SmartTune {
     });
   }
 
-  private completeTrial(params: ShakeParams, startSteps: number, oscillations: number) {
+  private completeTrial(
+    params: ShakeParams, digiviceStart: number, startSteps: number, oscillations: number,
+  ) {
     const expected = expectedOscillations(params);
     if (Math.abs(oscillations - expected) > MAX_MISCOUNT * expected) {
       this.voidTrial(`The shaker made ${oscillations} of ${expected} shakes, so the trial does not count.`);
       return;
     }
     this.leaveTrial();
-    this.enter({ phase: "reading", params, startSteps, oscillations });
+    this.enter({ phase: "reading", params, digiviceStart, startSteps, oscillations });
   }
 
   private voidAfterReboot(params: ShakeParams, resetReason: string | undefined) {

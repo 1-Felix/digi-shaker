@@ -84,10 +84,12 @@ export interface SmartTuneState {
   best: Estimate | null;
   next: Estimate | null;
   trial: Setting & {
+    digiviceStart: number;
     startSteps: number | null;
     expectedOscillations: number;
     oscillations: number | null;
   } | null;
+  digiviceCount: { steps: number; outdated: boolean } | null;
   previous: Setting | null;
   notice: string | null;
 }
@@ -248,7 +250,7 @@ export function deleteCalibrationSample(id: number) {
   }
 }
 
-type SmartTuneAction = "start" | "runTrial" | "tooRough" | "discard" | "finish" | "cancel" | "undo";
+type SmartTuneAction = "start" | "tooRough" | "discard" | "finish" | "cancel" | "undo";
 
 export function sendSmartTune(action: SmartTuneAction) {
   if (!send({ type: "smartTune", action })) return;
@@ -256,8 +258,12 @@ export function sendSmartTune(action: SmartTuneAction) {
   if (action === "undo") addToast("Previous setting restored", "success");
 }
 
-export function submitTrialSteps(steps: number) {
-  if (send({ type: "smartTune", action: "submit", steps })) {
+export function runTrial(digiviceStart: number) {
+  send({ type: "smartTune", action: "runTrial", digiviceStart });
+}
+
+export function submitTrial(digiviceStart: number, digiviceEnd: number) {
+  if (send({ type: "smartTune", action: "submit", digiviceStart, digiviceEnd })) {
     addToast("Step count saved", "success");
   }
 }

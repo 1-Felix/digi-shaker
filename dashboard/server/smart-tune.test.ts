@@ -6,6 +6,8 @@ import { SmartTune } from "./smart-tune";
 
 const saved: ShakeParams = { center: 60, amplitude: 10, frequency: 6, shakeDuration: 30, restDuration: 10 };
 const TRIAL_SHAKES = 360;
+/** The Digivice's step count before each trial. */
+const DIGIVICE = 5000;
 const CRASHES = ["brownout", "panic", "int_wdt", "task_wdt", "wdt"];
 
 /** A shaker and a store that keep only what the real ones would show the user. */
@@ -44,7 +46,7 @@ function setup(config = saved) {
   }
   /** Runs a whole trial and leaves the tuner waiting for the reading. */
   function shake(startSteps = 1000) {
-    tune.runTrial();
+    tune.runTrial(DIGIVICE);
     report("idle", startSteps);
     const { expectedOscillations } = tune.view().trial!;
     report("shaking", startSteps + 4);
@@ -65,7 +67,7 @@ describe("a tuning session", () => {
     tune.start();
     expect(tune.view()).toMatchObject({ phase: "ready", next: { amplitude: 10, frequency: 6 } });
 
-    tune.runTrial();
+    tune.runTrial(DIGIVICE);
     expect(tune.view()).toMatchObject({ phase: "preparing", trial: { startSteps: null, expectedOscillations: TRIAL_SHAKES } });
     expect(world.applied).toEqual({ center: 60, amplitude: 10, frequency: 6, shakeDuration: 60, restDuration: 30 });
     expect(world.moving).toBe(false);
@@ -81,19 +83,19 @@ describe("a tuning session", () => {
     expect(tune.view()).toMatchObject({ phase: "reading", trial: { startSteps: 1000, oscillations: 359 } });
     expect(world).toMatchObject({ moving: false, applied: saved, saved, calibrations: [] });
 
-    expect(tune.submit(108)).toBeNull();
+    expect(tune.submit(DIGIVICE, DIGIVICE + 108)).toBeNull();
     expect(world.calibrations).toEqual([
       { oscillations: 359, steps: 108, center: 60, amplitude: 10, frequency: 6, seconds: 60 },
     ]);
     const { next } = tune.view();
     expect(next).not.toMatchObject({ amplitude: 10, frequency: 6 });
 
-    tune.runTrial();
+    tune.runTrial(DIGIVICE);
     report("idle", 1359);
     report("shaking", 1360);
     const shakes = next!.frequency * 60;
     report("resting", 1359 + shakes);
-    tune.submit(Math.round(shakes * 0.6));
+    tune.submit(DIGIVICE, DIGIVICE + Math.round(shakes * 0.6));
     expect(world.saved).toEqual(saved);
 
     tune.finish();
@@ -109,7 +111,7 @@ describe("a tuning session", () => {
   test("reports rates with rest time included", () => {
     const { tune, shake } = setup();
     tune.start();
-    tune.submit(shake() / 2);
+    tune.submit(DIGIVICE, DIGIVICE + shake() / 2);
 
     // Half of 6 Hz is 180 steps per minute of shaking, and 30 of 40 seconds are shaking
     const { current, best } = tune.view();
@@ -117,28 +119,91 @@ describe("a tuning session", () => {
     expect(current!.stepsPerMin).toBeCloseTo(135, 0);
   });
 
-  test("accepts only whole step counts up to the oscillation count", () => {
+  test("accepts only step counts that the shakes can explain", () => {
     const { world, tune, shake } = setup();
     tune.start();
-    expect(tune.submit(10)).not.toBeNull();
+    expect(tune.submit(DIGIVICE, DIGIVICE + 10)).not.toBeNull();
     shake();
 
-    for (const steps of [-1, 1.5, TRIAL_SHAKES + 1, NaN, "12" as unknown as number, undefined as unknown as number]) {
-      expect(tune.submit(steps)).not.toBeNull();
+    const refused: Array<[unknown, unknown]> = [
+      [DIGIVICE, DIGIVICE - 1], [DIGIVICE, DIGIVICE + TRIAL_SHAKES + 1], [DIGIVICE, DIGIVICE + 1.5],
+      [DIGIVICE, NaN], [DIGIVICE, "5012"], [DIGIVICE, undefined], [NaN, DIGIVICE], [-1, 0], [undefined, 12],
+    ];
+    for (const [start, end] of refused) {
+      expect(tune.submit(start as number, end as number)).not.toBeNull();
     }
     expect(world.calibrations).toEqual([]);
     expect(tune.view().phase).toBe("reading");
-    expect(tune.submit(0)).toBeNull();
-    expect(world.calibrations).toHaveLength(1);
+    expect(tune.submit(DIGIVICE, DIGIVICE)).toBeNull();
+    expect(world.calibrations).toMatchObject([{ steps: 0 }]);
+  });
+
+  test("a trial starts only with the Digivice's step count", () => {
+    const { world, tune } = setup();
+    tune.start();
+    for (const count of [NaN, -1, 1.5, undefined as unknown as number]) {
+      expect(tune.runTrial(count)).not.toBeNull();
+    }
+    expect(tune.view().phase).toBe("ready");
+    expect(world.trialEnded).toBe(true);
+    expect(tune.runTrial(0)).toBeNull();
+    expect(tune.view()).toMatchObject({ phase: "preparing", trial: { digiviceStart: 0 } });
+  });
+
+  test("the step count before a trial can be corrected after it", () => {
+    const { world, tune, shake } = setup();
+    tune.start();
+    shake();
+    expect(tune.view().trial).toMatchObject({ digiviceStart: DIGIVICE });
+    expect(tune.submit(DIGIVICE + 40, DIGIVICE + 100)).toBeNull();
+    expect(world.calibrations).toMatchObject([{ steps: 60 }]);
+  });
+
+  describe("the last step count entered", () => {
+    function measured() {
+      const w = setup();
+      w.tune.start();
+      expect(w.tune.view().digiviceCount).toBeNull();
+      w.shake();
+      w.tune.submit(DIGIVICE, DIGIVICE + 100);
+      return w;
+    }
+
+    test("is offered for the next trial", () => {
+      const { tune, report } = measured();
+      report("idle", 1360);
+      expect(tune.view().digiviceCount).toEqual({ steps: DIGIVICE + 100, outdated: false });
+    });
+
+    const NEXT = DIGIVICE + 200;
+    const moves: Record<string, [steps: number, act: (w: ReturnType<typeof setup>) => void]> = {
+      "the shaker moved": [DIGIVICE + 100, (w) => w.report("shaking", 1400)],
+      "a trial was stopped": [NEXT, ({ tune, report }) => {
+        tune.runTrial(NEXT); report("idle", 1400); report("shaking", 1410); tune.abortTrial();
+      }],
+      "a trial was discarded": [DIGIVICE, (w) => { w.shake(); w.tune.discard(); }],
+      "tuning ended and the shaker moved": [DIGIVICE + 100, ({ tune, report }) => {
+        tune.cancel(); report("shaking", 1400); tune.start();
+      }],
+    };
+    for (const [name, [steps, act]] of Object.entries(moves)) {
+      test(`is marked as outdated after ${name}`, () => {
+        const w = measured();
+        const { changes } = w.world;
+        act(w);
+        expect(w.tune.view()).toMatchObject({ phase: "ready", digiviceCount: { steps, outdated: true } });
+        expect(w.world.changes).toBeGreaterThan(changes);
+      });
+    }
   });
 
   test("keeps the swing inside the servo's range", () => {
     const { world, tune, shake } = setup({ ...saved, center: 165 });
     tune.start();
-    tune.submit(shake());
+    tune.submit(DIGIVICE, DIGIVICE + shake());
     for (let i = 0; i < 10 && tune.view().next; i++) {
       expect(tune.view().next!.amplitude).toBeLessThanOrEqual(15);
-      tune.submit(shake());
+      tune.submit(DIGIVICE, DIGIVICE + shake());
     }
     expect(world.calibrations.length).toBeGreaterThan(2);
   });
@@ -148,7 +213,7 @@ describe("a tuning session", () => {
     tune.start();
     shake();
     world.saved = { ...saved, center: 80 };
-    tune.submit(100);
+    tune.submit(DIGIVICE, DIGIVICE + 100);
     expect(world.calibrations[0].center).toBe(60);
     expect(tune.view().current).toBeNull();
   });
@@ -156,7 +221,7 @@ describe("a tuning session", () => {
   test("finishing without a better setting leaves nothing to undo", () => {
     const { world, tune, shake } = setup();
     tune.start();
-    tune.submit(shake());
+    tune.submit(DIGIVICE, DIGIVICE + shake());
     tune.finish();
     expect(tune.view()).toMatchObject({ phase: "off", previous: null });
     expect(world.saved).toEqual(saved);
@@ -165,7 +230,7 @@ describe("a tuning session", () => {
   test("announces every change", () => {
     const { world, tune } = setup();
     tune.start();
-    tune.runTrial();
+    tune.runTrial(DIGIVICE);
     tune.cancel();
     expect(world.changes).toBe(3);
   });
@@ -173,7 +238,7 @@ describe("a tuning session", () => {
 
 describe("leaving a trial early", () => {
   type World = ReturnType<typeof setup>;
-  const prepare = ({ tune }: World) => { tune.start(); tune.runTrial(); };
+  const prepare = ({ tune }: World) => { tune.start(); tune.runTrial(DIGIVICE); };
   const command = (w: World) => { prepare(w); w.report("idle", 1000); };
   const shaking = (w: World) => { command(w); w.report("shaking", 1100); };
 
@@ -239,7 +304,7 @@ describe("leaving a trial early", () => {
   test("a trial waits for the last shake to stop, even with matching settings", () => {
     const { world, tune, report } = setup({ ...saved, shakeDuration: 60, restDuration: 30 });
     tune.start();
-    tune.runTrial();
+    tune.runTrial(DIGIVICE);
     report("shaking", 990);
     expect(tune.view().phase).toBe("preparing");
     expect(world.moving).toBe(false);
@@ -251,7 +316,7 @@ describe("leaving a trial early", () => {
     const w = setup();
     shaking(w);
     w.tune.abortTrial();
-    w.tune.runTrial();
+    w.tune.runTrial(DIGIVICE);
     expect(w.tune.view().notice).toBeNull();
   });
 });
@@ -263,7 +328,7 @@ describe("a trial that is too violent", () => {
     test(`is not proposed again after a reboot by ${reason}`, () => {
       const { tune, report } = setup();
       tune.start();
-      tune.runTrial();
+      tune.runTrial(DIGIVICE);
       report("idle", 1000);
       report("idle", 0, { uptimeMs: 900, resetReason: reason });
       expect(isRepeated(tune)).toBe(false);
@@ -274,7 +339,7 @@ describe("a trial that is too violent", () => {
   test("is recognized when the ESP32 had just booted before the trial", () => {
     const { tune, report } = setup();
     tune.start();
-    tune.runTrial();
+    tune.runTrial(DIGIVICE);
     report("idle", 0, { uptimeMs: 2_000 });
     report("shaking", 100, { uptimeMs: 20_000 });
     report("idle", 0, { uptimeMs: 8_000, resetReason: "brownout" });
@@ -284,7 +349,7 @@ describe("a trial that is too violent", () => {
   test("is recognized when the crash comes before the first shake and the ESP32 is slow to return", () => {
     const { tune, report } = setup();
     tune.start();
-    tune.runTrial();
+    tune.runTrial(DIGIVICE);
     report("idle", 1000);
     jest.advanceTimersByTime(20_000);
     expect(tune.view().phase).toBe("shaking");
@@ -295,7 +360,7 @@ describe("a trial that is too violent", () => {
   test("is recognized when the ESP32 has been up longer after the crash than before it", () => {
     const { tune, report } = setup();
     tune.start();
-    tune.runTrial();
+    tune.runTrial(DIGIVICE);
     report("idle", 0, { uptimeMs: 2_000 });
     report("shaking", 2, { uptimeMs: 3_000 });
     jest.advanceTimersByTime(20_000);
@@ -307,7 +372,7 @@ describe("a trial that is too violent", () => {
     test(`may be repeated after a reboot by ${reason}`, () => {
       const { tune, report } = setup();
       tune.start();
-      tune.runTrial();
+      tune.runTrial(DIGIVICE);
       report("idle", 1000);
       report("idle", 0, { uptimeMs: 900, resetReason: reason });
       expect(isRepeated(tune)).toBe(true);
@@ -319,7 +384,7 @@ describe("a trial that is too violent", () => {
     tune.start();
     tune.tooRough();
     expect(tune.view()).toMatchObject({ phase: "ready", next: null });
-    tune.runTrial();
+    tune.runTrial(DIGIVICE);
     expect(tune.view().phase).toBe("ready");
 
     tune.cancel();
@@ -337,7 +402,7 @@ describe("waiting for the reading", () => {
     report("shaking", 1400);
     expect(tune.view()).toMatchObject({ phase: "ready", notice: expect.any(String) });
     expect(world.moving).toBe(true);
-    expect(tune.submit(100)).not.toBeNull();
+    expect(tune.submit(DIGIVICE, DIGIVICE + 100)).not.toBeNull();
     expect(world.calibrations).toEqual([]);
   });
 

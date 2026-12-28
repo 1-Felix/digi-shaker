@@ -325,14 +325,14 @@ input[type="range"]::-webkit-slider-thumb {
   transition: width 0.5s linear;
 }
 
-.tune-entry {
-  display: flex;
-  gap: 0.5rem;
+.tune-count {
+  display: grid;
+  gap: 0.25rem;
   margin-bottom: 0.75rem;
+  font-size: 0.875rem;
 }
 
-.tune-entry input {
-  flex: 1;
+.tune-count input {
   min-width: 0;
   padding: 0.5rem;
   font: inherit;
@@ -342,6 +342,8 @@ input[type="range"]::-webkit-slider-thumb {
   border: 1px solid var(--border);
   border-radius: 0.5rem;
 }
+
+.tune-warning { color: var(--warning); }
 
 .tune-error {
   font-size: 0.875rem;
