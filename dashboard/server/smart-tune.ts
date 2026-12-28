@@ -151,7 +151,7 @@ export class SmartTune {
           return;
         }
         if (!sameParams(status.params, state.params)) {
-          this.voidTrial("The settings changed during the trial, so it does not count.");
+          this.voidTrial("The ESP32 lost the trial settings, so the trial does not count.");
           return;
         }
         state.uptimeMs = status.uptimeMs;
