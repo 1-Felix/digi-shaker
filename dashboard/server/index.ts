@@ -110,6 +110,7 @@ function calibrationMessage() {
 }
 
 const ESP32_OFFLINE = "ESP32 not connected";
+const STOP_WHEN_BACK = "ESP32 not connected. The shaker will be stopped when it reconnects.";
 const TRIAL_RUNNING = "A tuning trial is running. Stop it first.";
 const TRIAL_ENDING_COMMANDS = new Set(["stop", "tune", "resetCount"]);
 
@@ -198,7 +199,8 @@ const server = Bun.serve({
             }
             if (TRIAL_ENDING_COMMANDS.has(data.action)) smartTune.abortTrial();
             if (!esp32.isConnected) {
-              sendError(ws, ESP32_OFFLINE);
+              if (data.action === "stop") esp32.sendCommand("stop");
+              sendError(ws, data.action === "stop" ? STOP_WHEN_BACK : ESP32_OFFLINE);
               return;
             }
             if (data.action === "resetCount") {

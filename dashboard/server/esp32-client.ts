@@ -2,11 +2,14 @@ import type { ShakeParams } from "./db";
 import { closeInterruptedTrial, getLastConfig, saveConfig, recordSessionStart, recordSessionEnd, recordEncounter } from "./db";
 import { isReboot, shouldAutoResume, ResumeRateLimiter } from "./auto-resume";
 
+/** After a longer silence someone may have unplugged the shaker and be handling it. */
+const MAX_RESUME_GAP_MS = 60_000;
+
 type StatusHandler = (status: Esp32Status) => void;
 type ConnectionHandler = (connected: boolean) => void;
 
-// "ending" lasts from endTrial() until the shaker is seen to stand still. A
-// crash or a lost connection can hide the end of the trial's shake until then.
+// "ending" lasts from endTrial() until the shaker is seen to stand still. Until
+// then its shakes still belong to the trial.
 type TrialState = "none" | "running" | "ending";
 
 export interface Esp32Status {
@@ -35,12 +38,15 @@ export class Esp32Client {
   private sessionStartCount = 0;
   private sessionStartTime = 0;
   private resumeLimiter = new ResumeRateLimiter();
-  private trial: TrialState;
+  private trial: TrialState = "none";
+  /** True from a stop until the shaker is seen to stand still, because a lost connection can lose the stop. */
+  private stopPending: boolean;
+  private lastStatusAtMs = 0;
   private silenceTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private host: string, private port = 81, private maxSilenceMs = 5000) {
     // A server that restarts during a trial still has to stop the shaker
-    this.trial = closeInterruptedTrial() ? "ending" : "none";
+    this.stopPending = closeInterruptedTrial();
   }
 
   get isConnected() {
@@ -77,8 +83,7 @@ export class Esp32Client {
       this.reconnectDelay = 1000;
       this.expectStatus();
 
-      // The stop at the end of a trial may have been lost with the connection
-      if (this.trial === "ending") this.sendCommand("stop");
+      if (this.stopPending) this.sendCommand("stop");
 
       // Resend last-known config
       const config = getLastConfig();
@@ -123,7 +128,11 @@ export class Esp32Client {
   }
 
   sendCommand(action: string) {
-    if (action === "start" && this.trial === "ending") this.trial = "none";
+    if (action === "stop") this.stopPending = true;
+    if (action === "start") {
+      this.stopPending = false;
+      if (this.trial === "ending") this.trial = "none";
+    }
     return this.send({ type: "command", action });
   }
 
@@ -140,6 +149,7 @@ export class Esp32Client {
 
   endTrial() {
     this.trial = "ending";
+    this.stopPending = true;
     const config = getLastConfig();
     if (config) this.sendConfig(config);
   }
@@ -173,9 +183,11 @@ export class Esp32Client {
     const prevState = this.lastState;
     const prevShakeCount = this.lastShakeCount;
     const prevUptimeMs = this.lastUptimeMs;
+    const silentMs = Date.now() - this.lastStatusAtMs;
     this.lastState = status.state;
     this.lastShakeCount = status.stepCount;
     this.lastUptimeMs = status.uptimeMs;
+    this.lastStatusAtMs = Date.now();
     this._lastParams = status.params;
 
     // Session started: idle/resting → shaking
@@ -205,6 +217,10 @@ export class Esp32Client {
         console.log(`[ESP32] Reboot detected${reason}, no shake to resume (was ${prevState ?? "unknown"})`);
       } else if (this.trial !== "none") {
         console.log(`[ESP32] Reboot interrupted a trial${reason}, staying idle`);
+      } else if (this.stopPending) {
+        console.log(`[ESP32] Reboot during a stop${reason}, staying idle`);
+      } else if (silentMs > MAX_RESUME_GAP_MS) {
+        console.log(`[ESP32] Reboot after ${Math.round(silentMs / 1000)}s without a status${reason}, staying idle`);
       } else if (this.resumeLimiter.tryAcquire(Date.now())) {
         console.log(`[ESP32] Reboot interrupted a shake${reason} — auto-resuming`);
         const config = getLastConfig();
@@ -215,8 +231,9 @@ export class Esp32Client {
       }
     }
 
-    if (this.trial === "ending" && (status.state === "idle" || status.state === "tuning")) {
-      this.trial = "none";
+    if (status.state === "idle" || status.state === "tuning") {
+      this.stopPending = false;
+      if (this.trial === "ending") this.trial = "none";
     }
   }
 

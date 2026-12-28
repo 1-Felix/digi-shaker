@@ -57,6 +57,8 @@ The `config` table keeps the user's own settings during tuning. The server sends
 
 A crashed ESP32 does not close its connection, so the server drops a connection that sends no status for 5 seconds and reconnects. The first status afterwards shows whether the ESP32 rebooted during the trial. A server that restarts during a trial finds the open trial session in the database and stops the shaker.
 
+The server now notices a silent reset during a normal shake too, so auto-resume needs two limits. It does not resume after 60 seconds without a status, because the shaker may have been unplugged and someone may be handling it. It does not resume after a stop either. A stop stays pending, and is sent again on reconnect, until the shaker reports that it stands still.
+
 ### 6. Other controls during a trial
 
 `stop`, `tune`, and `resetCount` end the trial and then do their normal job. `start`, `config`, and tune angles are refused with an error, because they would change what is being measured.

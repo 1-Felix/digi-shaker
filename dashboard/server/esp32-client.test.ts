@@ -92,6 +92,44 @@ test("reconnects when the ESP32 goes silent without closing the connection", asy
   expect(changes).toEqual([false, true]);
 });
 
+test("resumes a shake after a short reboot, but not after the shaker was gone for minutes", async () => {
+  const { client, received, report } = await connect();
+  const settle = async () => {
+    client.sendTuneAngle(1);
+    await until(() => received.some((m) => m.type === "tune"));
+    return received.splice(0);
+  };
+
+  await report("shaking", 9000);
+  setSystemTime(new Date(Date.now() + 40_000));
+  await report("idle", 100);
+  expect(await settle()).toContainEqual(start);
+
+  await report("shaking", 9000);
+  setSystemTime(new Date(Date.now() + 90_000));
+  await report("idle", 100);
+  expect(await settle()).not.toContainEqual(start);
+});
+
+test("a stop that gets lost with the connection is sent again and prevents a resume", async () => {
+  const { client, received, report, drop } = await connect();
+  await report("shaking", 9000);
+  await drop();
+  client.sendCommand("stop");
+  await until(() => received.length >= 2);
+  expect(received.splice(0)).toEqual([stop, { type: "config", params: saved }]);
+
+  await report("idle", 100);
+  client.sendTuneAngle(1);
+  await until(() => received.some((m) => m.type === "tune"));
+  expect(received).not.toContainEqual(start);
+
+  await drop();
+  received.length = 0;
+  await until(() => received.length >= 1);
+  expect(received).toEqual([{ type: "config", params: saved }]);
+});
+
 describe("a trial", () => {
   test("sends its settings without saving them, and ends with the saved ones", async () => {
     const { client, received } = await connect();
