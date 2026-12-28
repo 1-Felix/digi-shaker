@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { createBattleDetector } from "./battle-detector";
 
 const RATE = 48_000;
-const BEEPS_HZ = [8343, 7804, 7523, 7031, 7570, 8531, 9351, 7546];
-const BEAT_S = 0.2155;
+const MELODY_HZ = [1191.6, 1560.4, 1771.2, 2340.6, 1260.3, 2849.4, 1872.5, 2520.6];
+const BEAT_S = 0.2186;
 
 function shaking(seconds: number): Float32Array {
   let seed = 1;
@@ -14,9 +14,17 @@ function shaking(seconds: number): Float32Array {
   });
 }
 
-function addTone(audio: Float32Array, hz: number, from: number, seconds: number) {
+function addBeep(audio: Float32Array, hz: number, from: number, seconds = 0.05, volume = 0.0004) {
   const start = Math.round(from * RATE);
-  for (let i = 0; i < seconds * RATE; i++) audio[start + i]! += 0.0015 * Math.sin((2 * Math.PI * hz * i) / RATE);
+  for (let overtone = hz; overtone < 15_000; overtone += hz) {
+    for (let i = 0; i < seconds * RATE; i++) {
+      audio[start + i]! += volume * Math.sin((2 * Math.PI * overtone * i) / RATE);
+    }
+  }
+}
+
+function addMelody(audio: Float32Array, notes: number[], from: number, beat = BEAT_S, volume?: number) {
+  notes.forEach((hz, i) => addBeep(audio, hz, from + i * beat, 0.05, volume));
 }
 
 function hear(audio: Float32Array): number[] {
@@ -28,26 +36,33 @@ function hear(audio: Float32Array): number[] {
   return heardAt;
 }
 
-test("hears the melody once, while it is still playing", () => {
+test("hears the melody once, by the time it ends", () => {
   const audio = shaking(12);
-  BEEPS_HZ.forEach((hz, i) => addTone(audio, hz, 6 + i * BEAT_S, 0.05));
+  addMelody(audio, MELODY_HZ, 6);
   const heardAt = hear(audio);
   expect(heardAt).toHaveLength(1);
-  expect(heardAt[0]).toBeWithin(6, 8);
+  expect(heardAt[0]).toBeWithin(6, 6 + MELODY_HZ.length * BEAT_S + 0.2);
 });
 
 test("stays quiet when there is only shaking", () => {
   expect(hear(shaking(12))).toEqual([]);
 });
 
-test("ignores a steady whine", () => {
+test("ignores the same notes played backwards", () => {
   const audio = shaking(12);
-  addTone(audio, 7804, 5, 5);
+  addMelody(audio, MELODY_HZ.toReversed(), 6, BEAT_S, 0.0012);
   expect(hear(audio)).toEqual([]);
 });
 
-test("ignores beeps in another rhythm", () => {
+test("ignores the same notes at half the speed, however loud", () => {
   const audio = shaking(12);
-  BEEPS_HZ.forEach((hz, i) => addTone(audio, hz, 5 + i * 0.5, 0.05));
+  addMelody(audio, MELODY_HZ, 6, BEAT_S * 2, 0.004);
+  expect(hear(audio)).toEqual([]);
+});
+
+test("ignores a beeping alarm and a steady whine, however loud", () => {
+  const audio = shaking(14);
+  addMelody(audio, Array(16).fill(2048), 5, BEAT_S, 0.004);
+  addBeep(audio, 1560, 9, 4, 0.004);
   expect(hear(audio)).toEqual([]);
 });
