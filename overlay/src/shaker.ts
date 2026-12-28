@@ -13,20 +13,26 @@ export interface Link {
   retries: number;
 }
 
+export interface Battle {
+  /** Seconds until the dashboard saves the encounter and resets the count, unless it is cancelled. */
+  resetIn: number | null;
+  saved: boolean;
+}
+
 export type Request =
   | { phase: "pending"; command: Command; sentAt: number }
   | { phase: "failed"; command: Command; failedAt: number; reason: string };
 
 export type Overlay =
   | { view: "needsAddress" }
-  | { view: "connecting"; link: Link; count: Count | null; request: Request | null; battle: boolean; openedAt: number | null }
-  | { view: "offline"; link: Link; count: Count | null; request: Request | null; battle: boolean }
-  | { view: "live"; link: Link; count: Count; state: ShakerState; statusAt: number; request: Request | null; battle: boolean };
+  | { view: "connecting"; link: Link; count: Count | null; request: Request | null; battle: Battle | null; openedAt: number | null }
+  | { view: "offline"; link: Link; count: Count | null; request: Request | null; battle: Battle | null }
+  | { view: "live"; link: Link; count: Count; state: ShakerState; statusAt: number; request: Request | null; battle: Battle | null };
 
 export type ServerMessage =
   | { type: "connection"; shakerConnected: boolean }
-  /** `battle` is null when the dashboard is too old to know about battles. */
-  | { type: "status"; state: ShakerState; count: Count; battle: boolean | null }
+  /** `battle` is undefined when the dashboard is too old to know about battles. */
+  | { type: "status"; state: ShakerState; count: Count; battle?: Battle | null }
   | { type: "error"; reason: string };
 
 export type OverlayEvent =
@@ -76,7 +82,7 @@ export function reduce(overlay: Overlay, event: OverlayEvent): Overlay {
       if (overlay.view !== "live" || !availableCommands(overlay).includes(event.command)) return overlay;
       return { ...overlay, request: { phase: "pending", command: event.command, sentAt: event.at } };
     case "battleHeard":
-      return isRunning(overlay) ? { ...overlay, battle: true } : overlay;
+      return isRunning(overlay) ? { ...overlay, battle: { resetIn: null, saved: false } } : overlay;
     case "tick":
       return tick(overlay, event.at);
   }
@@ -116,7 +122,10 @@ export function parseMessage(raw: string): ServerMessage | null {
         type: "status",
         state: data.state,
         count: { steps: data.calibratedStepCount, isEstimate: data.calibrationSource !== "none" },
-        battle: data.battle === undefined ? null : data.battle !== null,
+        battle: data.battle && {
+          resetIn: data.battle.resetInMs === null ? null : Math.ceil(data.battle.resetInMs / 1000),
+          saved: data.battle.savedSteps !== null,
+        },
       };
     case "error":
       return { type: "error", reason: String(data.message) };
@@ -139,7 +148,7 @@ function connect(link: Link, previous?: LinkedOverlay): Extract<Overlay, { view:
     link,
     count: previous?.count ?? null,
     request: previous?.request ?? null,
-    battle: previous?.battle ?? false,
+    battle: previous?.battle ?? null,
     openedAt: null,
   };
 }
@@ -165,7 +174,7 @@ function receive(overlay: LinkedOverlay, message: ServerMessage, at: number): Ov
         state,
         statusAt: at,
         request: settled ? null : request,
-        battle: message.battle ?? (overlay.battle && !wasReset && !restarted),
+        battle: message.battle !== undefined ? message.battle : wasReset || restarted ? null : overlay.battle,
       };
     }
     case "error":

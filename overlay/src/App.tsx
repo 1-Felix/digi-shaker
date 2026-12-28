@@ -23,6 +23,7 @@ export default function App() {
   const [overlay, setOverlay] = createSignal(initialOverlay(normalizeAddress(address())));
   const [editing, setEditing] = createSignal(false);
   const [wantsListening, setWantsListening] = createSignal(localStorage.getItem("listen") === "on");
+  const [wantsSound, setWantsSound] = createSignal(localStorage.getItem("sound") === "on");
   const [listening, setListening] = createSignal<Listening>("off");
   let connection: Connection | undefined;
 
@@ -68,16 +69,18 @@ export default function App() {
 
   createEffect(() => {
     localStorage.setItem("listen", wantsListening() ? "on" : "off");
-    void invoke("show_listening", { on: wantsListening() });
+    localStorage.setItem("sound", wantsSound() ? "on" : "off");
+    void invoke("show_settings", { listen: wantsListening(), sound: wantsSound() });
   });
   listen("toggle-listening", () => setWantsListening((wants) => !wants));
+  listen("toggle-sound", () => setWantsSound((wants) => !wants));
 
   const onBattle = () => {
     if (!running()) return;
     connection?.send({ type: "battle" });
     dispatch({ type: "battleHeard" });
     sendCommand("stop");
-    chime();
+    if (wantsSound()) chime();
     void invoke("reveal");
   };
 
@@ -123,7 +126,7 @@ export default function App() {
         when={!editing() && linked()}
         fallback={<AddressForm address={address()} onSave={save} onCancel={() => setEditing(false)} />}
       >
-        {(overlay) => <Readout overlay={overlay()} listening={listening()} onCommand={sendCommand} />}
+        {(overlay) => <Readout overlay={overlay()} listening={listening()} onCommand={sendCommand} onKeepCount={() => connection?.send({ type: "keepCount" })} />}
       </Show>
     </main>
   );

@@ -253,35 +253,38 @@ describe("battle", () => {
   const battle = run(live("shaking"), heard, { type: "commandSent", command: "stop", at: 100 }, status("idle", 500));
 
   test("counts only while the shaker runs", () => {
-    expect(run(live("shaking"), heard)).toMatchObject({ battle: true });
-    expect(run(live("resting"), heard)).toMatchObject({ battle: true });
-    expect(run(live("idle"), heard)).toMatchObject({ battle: false });
-    expect(run(live("tuning"), heard)).toMatchObject({ battle: false });
+    expect(run(live("shaking"), heard)).toMatchObject({ battle: { saved: false } });
+    expect(run(live("resting"), heard)).toMatchObject({ battle: { saved: false } });
+    expect(run(live("idle"), heard)).toMatchObject({ battle: null });
+    expect(run(live("tuning"), heard)).toMatchObject({ battle: null });
   });
 
   test("stays visible after the shaker stopped, and through a lost connection", () => {
-    expect(battle).toMatchObject({ view: "live", state: "idle", battle: true, request: null });
+    expect(battle).toMatchObject({ view: "live", state: "idle", battle: { saved: false }, request: null });
     const reconnected = run(battle, { type: "closed", linkId: 1 }, opened(600, 2), status("idle", 700, {}, 2));
-    expect(reconnected).toMatchObject({ view: "live", battle: true });
+    expect(reconnected).toMatchObject({ view: "live", battle: { saved: false } });
   });
 
   test("ends when the count is reset, here or in the dashboard", () => {
-    expect(run(battle, status("idle", 1000, { calibratedStepCount: 0 }))).toMatchObject({ battle: false });
+    expect(run(battle, status("idle", 1000, { calibratedStepCount: 0 }))).toMatchObject({ battle: null });
   });
 
   test("ends when the shaker starts again", () => {
-    expect(run(battle, status("shaking", 1000))).toMatchObject({ battle: false });
+    expect(run(battle, status("shaking", 1000))).toMatchObject({ battle: null });
   });
 
   test("follows the dashboard when it knows about battles", () => {
-    const heardAt = 1000;
-    expect(run(live("shaking"), status("idle", 500, { battle: { heardAt } }))).toMatchObject({ battle: true });
-    expect(run(battle, status("idle", 1000, { battle: null }))).toMatchObject({ battle: false });
-    expect(run(battle, status("idle", 1000, { battle: { heardAt }, calibratedStepCount: 0 }))).toMatchObject({ battle: true });
+    const reported = (resetInMs: number | null, savedSteps: number | null, steps = 80) =>
+      status("idle", 1000, { battle: { heardAt: 0, resetInMs, savedSteps }, calibratedStepCount: steps });
+    expect(run(live("shaking"), reported(5000, null))).toMatchObject({ battle: { resetIn: 5, saved: false } });
+    expect(run(battle, reported(3400, null))).toMatchObject({ battle: { resetIn: 4 } });
+    expect(run(battle, reported(null, null))).toMatchObject({ battle: { resetIn: null, saved: false } });
+    expect(run(battle, reported(null, 80, 0))).toMatchObject({ count: { steps: 0 }, battle: { resetIn: null, saved: true } });
+    expect(run(battle, status("idle", 1000, { battle: null }))).toMatchObject({ battle: null });
   });
 
   test("stays while a stop that did not arrive is reported", () => {
     const ignored = run(live("shaking"), heard, { type: "commandSent", command: "stop", at: 0 }, status("shaking", 2900), { type: "tick", at: 3000 });
-    expect(ignored).toMatchObject({ battle: true, request: { phase: "failed", command: "stop" } });
+    expect(ignored).toMatchObject({ battle: { saved: false }, request: { phase: "failed", command: "stop" } });
   });
 });

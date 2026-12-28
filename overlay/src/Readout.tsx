@@ -7,8 +7,9 @@ const CERTAIN_ENCOUNTER_STEPS = 550;
 const STATE_LABELS = { idle: "Idle", shaking: "Shaking", resting: "Resting", tuning: "Tuning" };
 const PENDING_LABELS = { start: "Starting…", stop: "Stopping…", resetCount: "Resetting…" };
 
-function battleLabel({ state, request }: Extract<LinkedOverlay, { view: "live" }>): string {
+function battleLabel({ state, request, battle }: Extract<LinkedOverlay, { view: "live" }>): string {
   if (request?.phase === "pending") return request.command === "stop" ? "Encounter! Stopping…" : PENDING_LABELS[request.command];
+  if (battle?.saved) return "Encounter! Saved";
   return state === "idle" ? "Encounter! Stopped" : "Encounter!";
 }
 
@@ -37,6 +38,7 @@ export default function Readout(props: {
   overlay: LinkedOverlay;
   listening: Listening;
   onCommand(command: Command): void;
+  onKeepCount(): void;
 }) {
   const status = () => describe(props.overlay);
   const steps = () => props.overlay.count?.steps ?? 0;
@@ -48,13 +50,14 @@ export default function Readout(props: {
   const available = () => availableCommands(props.overlay);
   const toggle = () => available().find((command): command is ToggleCommand => command !== "resetCount");
   const togglePending = () => props.overlay.view === "live" && props.overlay.request?.phase === "pending" && !toggle();
+  const resetIn = () => (props.overlay.view === "live" ? props.overlay.battle?.resetIn : null) ?? null;
   // A double click must not undo itself: the second click would hit the button's next command.
   const send = (event: MouseEvent, command: Command | undefined) => {
     if (command && event.detail < 2) props.onCommand(command);
   };
 
   return (
-    <div class="readout" classList={{ dimmed: props.overlay.view !== "live", battle: props.overlay.battle }}>
+    <div class="readout" classList={{ dimmed: props.overlay.view !== "live", battle: props.overlay.battle !== null }}>
       <div class="text">
         <div class={`label ${status().tone}`} role="status">
           <Show when={props.listening !== "off" && props.listening}>
@@ -69,17 +72,31 @@ export default function Readout(props: {
         </div>
         <div class="count">{count()}</div>
       </div>
-      <button
-        class="encounter"
-        title="Monster encountered: count from 0 again"
-        aria-label="Monster encountered"
-        aria-disabled={!available().includes("resetCount")}
-        onClick={(event) => send(event, available().find((command) => command === "resetCount"))}
+      <Show
+        when={resetIn() !== null}
+        fallback={
+          <button
+            class="encounter"
+            title="Monster encountered: count from 0 again"
+            aria-label="Monster encountered"
+            aria-disabled={!available().includes("resetCount")}
+            onClick={(event) => send(event, available().find((command) => command === "resetCount"))}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M6.8 2.5h2.4l-.4 7.2H7.2zM8 11.2a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z" />
+            </svg>
+          </button>
+        }
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M6.8 2.5h2.4l-.4 7.2H7.2zM8 11.2a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z" />
-        </svg>
-      </button>
+        <button
+          class="encounter countdown"
+          title="The count resets by itself. Click to keep it."
+          aria-label="Keep the count"
+          onClick={() => props.onKeepCount()}
+        >
+          {resetIn()}
+        </button>
+      </Show>
       <button
         class="toggle"
         classList={{ stop: running(), pending: togglePending() }}

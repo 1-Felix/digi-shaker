@@ -26,7 +26,7 @@ export interface ShakerStatus {
   calibrationRatio: number;
   calibrationSource: "config" | "global" | "none";
   calibratedStepCount: number;
-  battle: { heardAt: number } | null;
+  battle: { heardAt: number; resetInMs: number | null; savedSteps: number | null } | null;
   esp32Connected: boolean;
 }
 
@@ -212,6 +212,11 @@ export function sendTuneAngle(angle: number) {
 
 export function resetCount() {
   sendCommand("resetCount");
+}
+
+/** Stops the countdown that would save a detected encounter and reset the count. */
+export function keepCount() {
+  if (send({ type: "keepCount" })) addToast("The count stays", "info");
 }
 
 export function requestHistory(days = 14) {

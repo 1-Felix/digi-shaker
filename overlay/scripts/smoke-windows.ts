@@ -189,12 +189,15 @@ try {
   await Bun.sleep(1500);
   check("a battle melody stops the shaker and shows the battle", (await count()) === battleAt && (await label()) === "Encounter! Stopped");
   photograph("4-battle");
+  await showsLabel("Encounter! Saved");
+  check("the encounter is saved and the count resets by itself", (await count()) === 0);
+  photograph("5-saved");
   const lastCount = await count();
 
   device.kill();
   await showsLabel("Shaker offline");
   check("a lost shaker shows as offline with the last count", (await count()) >= lastCount);
-  photograph("5-offline");
+  photograph("6-offline");
 } catch (error) {
   photograph("failure");
   throw error;

@@ -30,7 +30,7 @@ fn main() {
             PermissionKind::Microphone => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
         })
-        .invoke_handler(tauri::generate_handler![show_listening, reveal])
+        .invoke_handler(tauri::generate_handler![show_settings, reveal])
         .setup(|app| {
             let window = main_window(app.handle());
             move_to_corner(&window)?;
@@ -43,11 +43,15 @@ fn main() {
         .expect("failed to run the overlay");
 }
 
-struct ListenItem(CheckMenuItem<Wry>);
+struct SettingItems {
+    listen: CheckMenuItem<Wry>,
+    sound: CheckMenuItem<Wry>,
+}
 
 #[tauri::command]
-fn show_listening(item: State<ListenItem>, on: bool) -> tauri::Result<()> {
-    item.0.set_checked(on)
+fn show_settings(items: State<SettingItems>, listen: bool, sound: bool) -> tauri::Result<()> {
+    items.listen.set_checked(listen)?;
+    items.sound.set_checked(sound)
 }
 
 /// Shows a hidden overlay without taking the focus from what the user is doing.
@@ -88,16 +92,18 @@ fn keep_on_monitor(window: &WebviewWindow) -> tauri::Result<()> {
 
 fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     let listen = CheckMenuItem::with_id(app, "listen", "Listen for battles", true, false, None::<&str>)?;
+    let sound = CheckMenuItem::with_id(app, "sound", "Play a sound when a battle starts", true, false, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
             &MenuItem::with_id(app, "toggle", "Show or hide", true, None::<&str>)?,
             &listen,
+            &sound,
             &MenuItem::with_id(app, "address", "Change dashboard address", true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],
     )?;
-    app.manage(ListenItem(listen));
+    app.manage(SettingItems { listen, sound });
     TrayIconBuilder::new()
         .icon(app.default_window_icon().expect("the bundle has an icon").clone())
         .tooltip("Digi-Shaker Overlay")
@@ -121,6 +127,7 @@ fn on_menu(app: &AppHandle, item: &str) -> tauri::Result<()> {
         "toggle" if window.is_visible()? => window.hide(),
         "toggle" => show(&window),
         "listen" => app.emit("toggle-listening", ()),
+        "sound" => app.emit("toggle-sound", ()),
         "address" => {
             show(&window)?;
             app.emit("change-address", ())
