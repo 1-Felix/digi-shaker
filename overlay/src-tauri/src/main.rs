@@ -17,8 +17,8 @@ fn main() {
         .plugin(tauri_plugin_websocket::init())
         .plugin(
             tauri_plugin_window_state::Builder::new()
-                // Only the position is restored. The plugin needs the size to see
-                // whether any corner of the window is still on a monitor.
+                // The plugin needs the size to see whether any corner of the window
+                // is still on a monitor.
                 .with_state_flags(StateFlags::POSITION | StateFlags::SIZE)
                 .skip_initial_state("main")
                 .build(),
@@ -27,8 +27,7 @@ fn main() {
             let window = main_window(app.handle());
             move_to_corner(&window)?;
             window.restore_state(StateFlags::POSITION)?;
-            window.show()?;
-            window.set_focus()?;
+            show(&window)?;
             add_tray(app.handle())?;
             Ok(())
         })

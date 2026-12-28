@@ -157,6 +157,19 @@ describe("button", () => {
     expect(later).toMatchObject({ view: "live", request: null });
   });
 
+  test("says so when the connection drops before a stop took effect", () => {
+    const sent = send(live("shaking"), 100);
+    const reconnected = [{ type: "closed", linkId: 1 } as const, opened(2000, 2)];
+    const silent = [{ type: "tick", at: 3000 } as const];
+
+    for (const [gap, linkId] of [[reconnected, 2], [silent, 1]] as const) {
+      const back = run(sent, ...gap, status("shaking", 6000, {}, linkId), { type: "tick", at: 6100 });
+      expect(back).toMatchObject({ view: "live", request: { phase: "failed", reason: "Shaker did not respond" } });
+      expect(availableCommand(back)).toBe("stop");
+      expect(run(sent, ...gap, status("idle", 6000, {}, linkId))).toMatchObject({ state: "idle", request: null });
+    }
+  });
+
   test("drops the failure when the shaker responds late", () => {
     const unanswered = run(send(live("idle"), 1000), status("idle", 3900), { type: "tick", at: 4000 });
     expect(run(unanswered, status("shaking", 4400))).toMatchObject({ state: "shaking", request: null });

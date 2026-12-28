@@ -45,7 +45,7 @@ export default function Readout(props: { overlay: LinkedOverlay; onToggle(): voi
         classList={{ stop: running(), pending: pending() }}
         aria-label={running() ? "Stop shaker" : "Start shaker"}
         aria-disabled={availableCommand(props.overlay) === null}
-        onClick={() => props.onToggle()}
+        onClick={(event) => event.detail < 2 && props.onToggle()}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d={running() ? "M4 4h8v8H4z" : "M5 3l8 5-8 5z"} />

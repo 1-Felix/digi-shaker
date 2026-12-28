@@ -1,4 +1,3 @@
-// Stands in for the ESP32: same WebSocket messages, state changes and step rate as firmware/src/main.cpp.
 type State = "idle" | "shaking" | "resting" | "tuning";
 
 const port = Number(process.env.PORT ?? 8181);

@@ -14,6 +14,7 @@
         "title": "Digi-Shaker Overlay",
         "width": 200,
         "height": 64,
+        "center": true,
         "visible": false,
         "transparent": true,
         "decorations": false,

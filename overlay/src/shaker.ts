@@ -18,8 +18,8 @@ export type Request =
 
 export type Overlay =
   | { view: "needsAddress" }
-  | { view: "connecting"; link: Link; count: Count | null; openedAt: number | null }
-  | { view: "offline"; link: Link; count: Count | null }
+  | { view: "connecting"; link: Link; count: Count | null; request: Request | null; openedAt: number | null }
+  | { view: "offline"; link: Link; count: Count | null; request: Request | null }
   | { view: "live"; link: Link; count: Count; state: ShakerState; statusAt: number; request: Request | null };
 
 export type ServerMessage =
@@ -62,10 +62,10 @@ export function reduce(overlay: Overlay, event: OverlayEvent): Overlay {
 
   switch (event.type) {
     case "opened":
-      return { view: "connecting", link: { ...overlay.link, retries: 0 }, count: overlay.count, openedAt: event.at };
+      return { ...connect({ ...overlay.link, retries: 0 }, overlay), openedAt: event.at };
     case "closed": {
       const { url, id, retries } = overlay.link;
-      return connect({ url, id: id + 1, retries: retries + 1 }, overlay.count);
+      return connect({ url, id: id + 1, retries: retries + 1 }, overlay);
     }
     case "received":
       return receive(overlay, event.message, event.at);
@@ -118,15 +118,25 @@ export function normalizeAddress(input: string): string | null {
   return url && `${url.protocol === "https:" ? "wss" : "ws"}://${url.host}/ws`;
 }
 
-function connect(link: Link, count: Count | null = null): Overlay {
-  return { view: "connecting", link, count, openedAt: null };
+function connect(link: Link, previous?: LinkedOverlay): Extract<Overlay, { view: "connecting" }> {
+  return {
+    view: "connecting",
+    link,
+    count: previous?.count ?? null,
+    request: previous?.request ?? null,
+    openedAt: null,
+  };
+}
+
+function offline({ link, count, request }: LinkedOverlay): Overlay {
+  return { view: "offline", link, count, request };
 }
 
 function receive(overlay: LinkedOverlay, message: ServerMessage, at: number): Overlay {
-  const request = overlay.view === "live" ? overlay.request : null;
+  const { request } = overlay;
   switch (message.type) {
     case "connection":
-      return message.shakerConnected ? overlay : { view: "offline", link: overlay.link, count: overlay.count };
+      return message.shakerConnected ? overlay : offline(overlay);
     case "status": {
       const { state, count } = message;
       const settled = request?.command !== COMMANDS[state];
@@ -140,9 +150,7 @@ function receive(overlay: LinkedOverlay, message: ServerMessage, at: number): Ov
 
 function tick(overlay: LinkedOverlay, now: number): Overlay {
   const heardAt = overlay.view === "live" ? overlay.statusAt : overlay.view === "connecting" ? overlay.openedAt : null;
-  if (heardAt !== null && now - heardAt >= SILENCE_MS) {
-    return { view: "offline", link: overlay.link, count: overlay.count };
-  }
+  if (heardAt !== null && now - heardAt >= SILENCE_MS) return offline(overlay);
   if (overlay.view !== "live" || !overlay.request) return overlay;
 
   const { request } = overlay;

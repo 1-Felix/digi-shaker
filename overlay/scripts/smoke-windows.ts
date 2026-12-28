@@ -1,11 +1,10 @@
-// Drives the real overlay on Windows against a simulated shaker and the real dashboard server.
-// It clicks through the page's debug port and photographs only the overlay, so the PC stays usable.
-// Usage: bun scripts/smoke-windows.ts <overlay.exe> <screenshot folder>
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const [exe, shotDir] = process.argv.slice(2).map((path) => resolve(path));
+const args = process.argv.slice(2);
+if (args.length !== 2) throw new Error("Usage: bun scripts/smoke-windows.ts <overlay.exe> <screenshot folder>");
+const [exe, shotDir] = args.map((path) => resolve(path));
 const DEBUG_PORT = 9222;
 const root = resolve(import.meta.dir, "..");
 mkdirSync(shotDir, { recursive: true });
