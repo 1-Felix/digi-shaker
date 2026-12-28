@@ -187,6 +187,13 @@ input[type="range"]::-webkit-slider-thumb {
   cursor: pointer;
 }
 
+.tuning-controls {
+  border: none;
+  min-width: 0;
+}
+
+.tuning-controls:disabled input[type="range"] { opacity: 0.4; }
+
 /* Encounter tracker */
 .encounter-bar-container {
   width: 100%;

@@ -1,12 +1,12 @@
 import { createSignal, Show, createEffect } from "solid-js";
-import { status, sendCommand, sendConfig, sendTuneAngle, type ShakeParams } from "../lib/ws";
+import {
+  status, savedConfig, trialRunning, sendCommand, sendConfig, sendTuneAngle,
+} from "../lib/ws";
 
 export default function TuningPanel() {
   const s = () => status();
-  const params = () => s()?.params;
   const isTuning = () => s()?.state === "tuning";
 
-  // Local slider state -- initialize from ESP32 params when they arrive
   const [center, setCenter] = createSignal(60);
   const [amp, setAmp] = createSignal(60);
   const [freq, setFreq] = createSignal(4.0);
@@ -16,21 +16,23 @@ export default function TuningPanel() {
   const [mode, setMode] = createSignal<"shake" | "tune">("shake");
   const [initialized, setInitialized] = createSignal(false);
 
-  // Sync from ESP32 once on first status
+  let configTimeout: ReturnType<typeof setTimeout> | undefined;
+
   createEffect(() => {
-    const p = params();
-    if (p && !initialized()) {
-      setCenter(p.center);
-      setAmp(p.amplitude);
-      setFreq(p.frequency);
-      setShakeDur(p.shakeDuration);
-      setRestDur(p.restDuration);
+    const p = savedConfig();
+    if (!p) return;
+    // A slider edit that was not sent yet would overwrite these settings
+    clearTimeout(configTimeout);
+    setCenter(p.center);
+    setAmp(p.amplitude);
+    setFreq(p.frequency);
+    setShakeDur(p.shakeDuration);
+    setRestDur(p.restDuration);
+    if (!initialized()) {
       setTuneAngle(p.center);
       setInitialized(true);
     }
   });
-
-  let configTimeout: ReturnType<typeof setTimeout> | undefined;
 
   function sendConfigDebounced() {
     clearTimeout(configTimeout);
@@ -115,37 +117,43 @@ export default function TuningPanel() {
       <div class="live-angle">{s()?.angle ?? "–"}°</div>
       <div class="live-angle-label" style="text-align: center; margin-bottom: 1rem">Current angle</div>
 
-      <Show when={mode() === "shake"}>
-        <Slider label="Center angle" value={center()} min={0} max={180} unit="°"
-          onChange={(v) => { setCenter(v); sendConfigDebounced(); }} />
-        <Slider label="Amplitude" value={amp()} min={1} max={90} unit="°"
-          onChange={(v) => { setAmp(v); sendConfigDebounced(); }} />
-        <Slider label="Frequency" value={freq()} min={0.5} max={8} step={0.5} unit=" Hz"
-          onChange={(v) => { setFreq(v); sendConfigDebounced(); }} />
-        <Slider label="Shake duration" value={shakeDur()} min={5} max={120} unit="s"
-          onChange={(v) => { setShakeDur(v); sendConfigDebounced(); }} />
-        <Slider label="Rest duration" value={restDur()} min={1} max={30} unit="s"
-          onChange={(v) => { setRestDur(v); sendConfigDebounced(); }} />
+      <Show when={trialRunning()}>
+        <p class="tune-text">Locked while a smart tuning trial runs.</p>
       </Show>
 
-      <Show when={mode() === "tune"}>
-        <Slider label="Target angle" value={tuneAngle()} min={0} max={180} unit="°"
-          onChange={(v) => sendTuneDebounced(v)} />
+      <fieldset class="tuning-controls" disabled={trialRunning()}>
+        <Show when={mode() === "shake"}>
+          <Slider label="Center angle" value={center()} min={0} max={180} unit="°"
+            onChange={(v) => { setCenter(v); sendConfigDebounced(); }} />
+          <Slider label="Amplitude" value={amp()} min={1} max={90} unit="°"
+            onChange={(v) => { setAmp(v); sendConfigDebounced(); }} />
+          <Slider label="Frequency" value={freq()} min={0.5} max={8} step={0.5} unit=" Hz"
+            onChange={(v) => { setFreq(v); sendConfigDebounced(); }} />
+          <Slider label="Shake duration" value={shakeDur()} min={5} max={120} unit="s"
+            onChange={(v) => { setShakeDur(v); sendConfigDebounced(); }} />
+          <Slider label="Rest duration" value={restDur()} min={1} max={30} unit="s"
+            onChange={(v) => { setRestDur(v); sendConfigDebounced(); }} />
+        </Show>
 
-        <div class="btn-row" style="margin-top: 0.75rem">
-          <button class="btn-secondary btn-small" onClick={setAsCenter}>Set as center</button>
-          <button class="btn-secondary btn-small" onClick={setAsMin}>Set as min</button>
-          <button class="btn-secondary btn-small" onClick={setAsMax}>Set as max</button>
-        </div>
+        <Show when={mode() === "tune"}>
+          <Slider label="Target angle" value={tuneAngle()} min={0} max={180} unit="°"
+            onChange={(v) => sendTuneDebounced(v)} />
 
-        <div style="margin-top: 0.75rem; font-size: 0.875rem; color: var(--text-muted)">
-          Center: {center()}° | Min: {center() - amp()}° | Max: {center() + amp()}°
-        </div>
+          <div class="btn-row" style="margin-top: 0.75rem">
+            <button class="btn-secondary btn-small" onClick={setAsCenter}>Set as center</button>
+            <button class="btn-secondary btn-small" onClick={setAsMin}>Set as min</button>
+            <button class="btn-secondary btn-small" onClick={setAsMax}>Set as max</button>
+          </div>
 
-        <div class="btn-row" style="margin-top: 0.75rem">
-          <button class="btn-primary" onClick={testShake}>Test shake</button>
-        </div>
-      </Show>
+          <div style="margin-top: 0.75rem; font-size: 0.875rem; color: var(--text-muted)">
+            Center: {center()}° | Min: {center() - amp()}° | Max: {center() + amp()}°
+          </div>
+
+          <div class="btn-row" style="margin-top: 0.75rem">
+            <button class="btn-primary" onClick={testShake}>Test shake</button>
+          </div>
+        </Show>
+      </fieldset>
     </div>
   );
 }
