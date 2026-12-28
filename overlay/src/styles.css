@@ -75,7 +75,10 @@ body {
   gap: 8px;
 }
 
-.text { min-width: 0; }
+.text {
+  flex: 1;
+  min-width: 0;
+}
 
 .count {
   font-size: 28px;
@@ -84,19 +87,36 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.toggle {
+.toggle,
+.encounter {
   flex: none;
-  position: relative;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
   border: none;
   border-radius: 50%;
-  background: var(--primary);
   color: white;
   cursor: pointer;
   transition: background 0.15s, opacity 0.15s;
+}
+
+.toggle {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  background: var(--primary);
+}
+
+.encounter {
+  width: 28px;
+  height: 28px;
+  background: rgb(255 255 255 / 0.14);
+}
+
+.encounter:hover { background: rgb(255 255 255 / 0.28); }
+
+.encounter svg {
+  width: 16px;
+  fill: currentColor;
 }
 
 .toggle svg {
@@ -108,7 +128,8 @@ body {
 .toggle.stop { background: var(--danger); }
 .toggle.stop:hover { background: var(--danger-hover); }
 
-.toggle[aria-disabled="true"] {
+.toggle[aria-disabled="true"],
+.encounter[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
 }

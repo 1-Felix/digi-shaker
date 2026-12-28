@@ -44,9 +44,9 @@ async function connectToPage() {
   return {
     evaluate: async (expression: string) => (await call("Runtime.evaluate", { expression })).result.value,
     type: (text: string) => call("Input.insertText", { text }),
-    async clickToggle() {
+    async click(selector: string) {
       const { x, y } = JSON.parse(await this.evaluate(
-        "(({ x, y, width, height }) => JSON.stringify({ x: x + width / 2, y: y + height / 2 }))(document.querySelector('.toggle').getBoundingClientRect())",
+        `(({ x, y, width, height }) => JSON.stringify({ x: x + width / 2, y: y + height / 2 }))(document.querySelector('${selector}').getBoundingClientRect())`,
       ));
       const at = { x, y, button: "left", clickCount: 1 };
       await call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
@@ -134,21 +134,29 @@ try {
   check("it connects and shows the idle shaker", (await count()) === 0);
   photograph("2-idle");
 
-  await page.clickToggle();
+  await page.click(".toggle");
   await showsLabel("Shaking");
   await until("the count to rise", async () => (await count()) >= 8);
   check("a click starts the shaker and the count rises", true);
   photograph("3-shaking");
 
-  await page.clickToggle();
+  await page.click(".toggle");
   await showsLabel("Idle");
   const stoppedAt = await count();
   await Bun.sleep(1500);
   check("a click stops the shaker and the count holds", stoppedAt >= 8 && (await count()) === stoppedAt);
 
+  await page.click(".encounter");
+  await until("the count to reset", async () => (await count()) === 0);
+  await page.click(".toggle");
+  await showsLabel("Shaking");
+  await until("the count to rise again", async () => (await count()) >= 4);
+  check("a marked encounter resets the count and the shaker starts again", true);
+  const lastCount = await count();
+
   device.kill();
   await showsLabel("Shaker offline");
-  check("a lost shaker shows as offline with the last count", (await count()) === stoppedAt);
+  check("a lost shaker shows as offline with the last count", (await count()) >= lastCount);
   photograph("4-offline");
 } catch (error) {
   photograph("failure");

@@ -42,7 +42,10 @@ const server = Bun.serve({
       if (message.action === "start") enter("shaking");
       if (message.action === "stop") enter("idle");
       if (message.action === "tune") enter("tuning");
-      if (message.action === "resetCount") stepCount = stepsAtCycleStart = cycleCount = 0;
+      if (message.action === "resetCount") {
+        stepsAtCycleStart -= stepCount;
+        stepCount = cycleCount = 0;
+      }
     },
   },
 });

@@ -1,8 +1,9 @@
-import { availableCommand, type LinkedOverlay } from "./shaker";
+import { availableCommands, type Command, type LinkedOverlay, type ToggleCommand } from "./shaker";
 
 const CERTAIN_ENCOUNTER_STEPS = 550;
 
 const STATE_LABELS = { idle: "Idle", shaking: "Shaking", resting: "Resting", tuning: "Tuning" };
+const PENDING_LABELS = { start: "Starting…", stop: "Stopping…", resetCount: "Resetting…" };
 
 function describe(overlay: LinkedOverlay): { label: string; tone: string } {
   switch (overlay.view) {
@@ -13,7 +14,7 @@ function describe(overlay: LinkedOverlay): { label: string; tone: string } {
     case "live":
       switch (overlay.request?.phase) {
         case "pending":
-          return { label: overlay.request.command === "start" ? "Starting…" : "Stopping…", tone: "muted" };
+          return { label: PENDING_LABELS[overlay.request.command], tone: "muted" };
         case "failed":
           return { label: overlay.request.reason, tone: "danger" };
         default:
@@ -22,7 +23,7 @@ function describe(overlay: LinkedOverlay): { label: string; tone: string } {
   }
 }
 
-export default function Readout(props: { overlay: LinkedOverlay; onToggle(): void }) {
+export default function Readout(props: { overlay: LinkedOverlay; onCommand(command: Command): void }) {
   const status = () => describe(props.overlay);
   const steps = () => props.overlay.count?.steps ?? 0;
   const count = () => {
@@ -30,7 +31,13 @@ export default function Readout(props: { overlay: LinkedOverlay; onToggle(): voi
     return count ? `${count.isEstimate ? "~" : ""}${count.steps}` : "–";
   };
   const running = () => props.overlay.view === "live" && props.overlay.state !== "idle";
-  const pending = () => props.overlay.view === "live" && props.overlay.request?.phase === "pending";
+  const available = () => availableCommands(props.overlay);
+  const toggle = () => available().find((command): command is ToggleCommand => command !== "resetCount");
+  const togglePending = () => props.overlay.view === "live" && props.overlay.request?.phase === "pending" && !toggle();
+  // A double click must not undo itself: the second click would hit the button's next command.
+  const send = (event: MouseEvent, command: Command | undefined) => {
+    if (command && event.detail < 2) props.onCommand(command);
+  };
 
   return (
     <div class="readout" classList={{ dimmed: props.overlay.view !== "live" }}>
@@ -41,11 +48,22 @@ export default function Readout(props: { overlay: LinkedOverlay; onToggle(): voi
         <div class="count">{count()}</div>
       </div>
       <button
+        class="encounter"
+        title="Monster encountered: count from 0 again"
+        aria-label="Monster encountered"
+        aria-disabled={!available().includes("resetCount")}
+        onClick={(event) => send(event, available().find((command) => command === "resetCount"))}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M6.8 2.5h2.4l-.4 7.2H7.2zM8 11.2a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z" />
+        </svg>
+      </button>
+      <button
         class="toggle"
-        classList={{ stop: running(), pending: pending() }}
+        classList={{ stop: running(), pending: togglePending() }}
         aria-label={running() ? "Stop shaker" : "Start shaker"}
-        aria-disabled={availableCommand(props.overlay) === null}
-        onClick={(event) => event.detail < 2 && props.onToggle()}
+        aria-disabled={!toggle()}
+        onClick={(event) => send(event, toggle())}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d={running() ? "M4 4h8v8H4z" : "M5 3l8 5-8 5z"} />

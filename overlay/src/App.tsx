@@ -4,12 +4,12 @@ import AddressForm from "./AddressForm";
 import { openConnection, type Connection } from "./connection";
 import Readout from "./Readout";
 import {
-  availableCommand,
   initialOverlay,
   normalizeAddress,
   parseMessage,
   reduce,
   retryDelay,
+  type Command,
   type OverlayEvent,
 } from "./shaker";
 
@@ -52,9 +52,7 @@ export default function App() {
   setInterval(() => dispatch({ type: "tick", at: Date.now() }), 500);
   listen("change-address", () => setEditing(true));
 
-  const toggle = () => {
-    const command = availableCommand(overlay());
-    if (!command) return;
+  const sendCommand = (command: Command) => {
     connection?.send({ type: "command", action: command });
     dispatch({ type: "commandSent", command, at: Date.now() });
   };
@@ -72,7 +70,7 @@ export default function App() {
         when={!editing() && linked()}
         fallback={<AddressForm address={address()} onSave={save} onCancel={() => setEditing(false)} />}
       >
-        {(overlay) => <Readout overlay={overlay()} onToggle={toggle} />}
+        {(overlay) => <Readout overlay={overlay()} onCommand={sendCommand} />}
       </Show>
     </main>
   );

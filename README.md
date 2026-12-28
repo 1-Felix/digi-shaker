@@ -70,7 +70,7 @@ Set shake frequency, amplitude, and duration from the dashboard. The device will
 
 ### 4. Add the desktop overlay (optional)
 
-A small transparent window for Windows that stays on top of other windows. It shows the estimated shake count and one button to start or stop the shaker. It connects to the dashboard server, so the server must be running.
+A small transparent window for Windows that stays on top of other windows. It shows the estimated shake count, a button to start or stop the shaker, and a **!** button that marks a monster encounter and resets the count. It connects to the dashboard server, so the server must be running.
 
 1. On Windows with [Rust](https://rustup.rs) and [Bun](https://bun.sh), run `bun install` and `bun run tauri build` in `overlay/`. Then run the installer from `overlay/src-tauri/target/release/bundle/nsis/`.
 2. Enter the dashboard address, for example `192.168.0.10:3982`, and press Enter.
