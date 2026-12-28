@@ -119,37 +119,52 @@ function Ready(props: { tune: SmartTuneState }) {
       : "This is the last count you entered. Change it if the Digivice shows something else.";
   };
 
+  const ready = () => esp32Connected() && isCount(start.count());
+  /** The best setting, unless the proposal is to measure it again anyway. */
+  const repeat = () => {
+    const { repeat, next, worthwhile } = props.tune;
+    if (!repeat || worthwhile) return null;
+    return next && settingLabel(next) === settingLabel(repeat) ? null : repeat;
+  };
+
   function run(event: SubmitEvent) {
     event.preventDefault();
-    if (isCount(start.count())) runTrial(start.count());
+    if (props.tune.next && ready()) runTrial(start.count(), false);
   }
 
   return (
     <form onSubmit={run}>
-      <Show
-        when={props.tune.next}
-        fallback={
-          <p class="tune-text">
-            {props.tune.best
-              ? "Another trial is unlikely to find a better setting."
+      <Show when={!props.tune.worthwhile}>
+        <p class="tune-text">
+          <Show
+            when={props.tune.next}
+            fallback={props.tune.best
+              ? "No other setting is left to try."
               : "No setting is left to try. Lower the amplitude or the frequency in the Tuning panel."}
-          </p>
-        }
-      >
+          >
+            Another trial is unlikely to find a better setting. You can use the best one now, or keep testing.
+          </Show>
+        </p>
+      </Show>
+      <Show when={props.tune.next}>
         {(next) => (
           <>
-            <div class="tune-label">Next setting to try</div>
+            <div class="tune-label">
+              {props.tune.worthwhile ? "Next setting to try" : "Most promising setting to test"}
+            </div>
             <div class="tune-setting">{settingLabel(next())}</div>
             <p class="tune-text">Expected: {rateLabel(next())} ({rangeLabel(next())})</p>
-            <CountField
-              id="tune-start"
-              label="Total steps on the Digivice now"
-              hint={hint()}
-              warn={props.tune.digiviceCount?.outdated}
-              field={start}
-            />
           </>
         )}
+      </Show>
+      <Show when={props.tune.next || repeat()}>
+        <CountField
+          id="tune-start"
+          label="Total steps on the Digivice now"
+          hint={hint()}
+          warn={props.tune.digiviceCount?.outdated}
+          field={start}
+        />
       </Show>
 
       <Show when={props.tune.current}>
@@ -163,25 +178,40 @@ function Ready(props: { tune: SmartTuneState }) {
         )}
       </Show>
 
-      <Show when={props.tune.next && !esp32Connected()}>
+      <Show when={(props.tune.next || repeat()) && !esp32Connected()}>
         <p class="tune-error" id="tune-offline">The ESP32 is offline, so you cannot run a trial.</p>
       </Show>
       <div class="btn-row">
         <Show when={props.tune.next}>
           <button
-            class="btn-primary"
+            class={props.tune.worthwhile ? "btn-primary" : "btn-secondary"}
             type="submit"
-            disabled={!esp32Connected() || !isCount(start.count())}
+            disabled={!ready()}
             aria-describedby={esp32Connected() ? undefined : "tune-offline"}
           >
             Run trial
           </button>
+        </Show>
+        <Show when={repeat()}>
+          {(best) => (
+            <button
+              class="btn-secondary"
+              type="button"
+              disabled={!ready()}
+              aria-describedby={esp32Connected() ? undefined : "tune-offline"}
+              onClick={() => runTrial(start.count(), true)}
+            >
+              Repeat {settingLabel(best())}
+            </button>
+          )}
+        </Show>
+        <Show when={props.tune.next}>
           <button class="btn-secondary" type="button" onClick={() => sendSmartTune("tooRough")}>Too rough</button>
         </Show>
         <Show when={props.tune.best}>
           <button
             type="button"
-            class={props.tune.next ? "btn-secondary" : "btn-primary"}
+            class={props.tune.worthwhile ? "btn-secondary" : "btn-primary"}
             onClick={() => sendSmartTune("finish")}
           >
             Use best

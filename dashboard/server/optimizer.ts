@@ -25,8 +25,10 @@ export interface Estimate extends Setting {
 export interface Recommendation {
   /** Gentlest of the measured settings that tie for the highest rate, or null before the first measurement. */
   best: Estimate | null;
-  /** Next setting to measure, or null when another trial is not worth it. */
+  /** Most promising setting to measure, or null when the limits allow none. */
   next: Estimate | null;
+  /** Whether `next` is expected to gain enough to be worth a trial. */
+  worthwhile: boolean;
 }
 
 export const AMPLITUDES = [5, 7, 10, 12, 15, 20, 25, 30, 40, 50, 60, 75, 90];
@@ -138,7 +140,8 @@ export function recommend(
     !limits.unstable.some((u) => s.amplitude >= u.amplitude && s.frequency >= u.frequency);
 
   if (observations.length === 0) {
-    return { best: null, next: allowed(current) ? fit([])(current) : null };
+    const next = allowed(current) ? fit([])(current) : null;
+    return { best: null, next, worthwhile: next !== null };
   }
 
   const predict = fit(observations);
@@ -155,7 +158,7 @@ export function recommend(
     Math.abs(Math.log(s.amplitude / Math.max(o.amplitude, AMPLITUDES[0]))) <= Math.log(MAX_AMPLITUDE_FACTOR) + 1e-9);
 
   let next: Estimate | null = null;
-  let bestGain = MIN_GAIN * incumbent;
+  let bestGain = -Infinity;
   for (const amplitude of AMPLITUDES) {
     if (amplitude > limits.maxAmplitude) continue;
     for (const frequency of FREQUENCIES) {
@@ -166,5 +169,5 @@ export function recommend(
       if (gain > bestGain) [next, bestGain] = [candidate, gain];
     }
   }
-  return { best, next };
+  return { best, next, worthwhile: bestGain > MIN_GAIN * incumbent };
 }

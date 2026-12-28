@@ -138,6 +138,49 @@ describe("a tuning session", () => {
     expect(world.calibrations).toMatchObject([{ steps: 0 }]);
   });
 
+  test("the best setting can be measured again, and tuning goes on after it", () => {
+    const { world, tune, report } = setup();
+    world.calibrations.push(
+      { oscillations: 480, steps: 400, center: 60, amplitude: 22, frequency: 8, seconds: 60 },
+      { oscillations: 480, steps: 200, center: 60, amplitude: 10, frequency: 8, seconds: 60 },
+    );
+    tune.start();
+    expect(tune.view().repeat).toMatchObject({ amplitude: 22, frequency: 8 });
+
+    expect(tune.runTrial(DIGIVICE, "repeat")).toBeNull();
+    expect(world.applied).toMatchObject({ amplitude: 22, frequency: 8, shakeDuration: 60 });
+    report("idle", 1000);
+    report("shaking", 1004);
+    report("resting", 1480);
+    expect(tune.submit(DIGIVICE, DIGIVICE + 390)).toBeNull();
+    expect(world.calibrations.at(-1)).toMatchObject({ amplitude: 22, frequency: 8, steps: 390 });
+    expect(tune.runTrial(DIGIVICE + 390)).toBeNull();
+  });
+
+  test("a trial can still run when it is unlikely to gain anything", () => {
+    const { world, tune, shake } = setup();
+    tune.start();
+    for (let i = 0; i < 20 && tune.view().worthwhile; i++) tune.submit(DIGIVICE, DIGIVICE + shake());
+    expect(tune.view()).toMatchObject({ phase: "ready", worthwhile: false });
+    const { length } = world.calibrations;
+    expect(tune.submit(DIGIVICE, DIGIVICE + shake())).toBeNull();
+    expect(world.calibrations).toHaveLength(length + 1);
+  });
+
+  test("the best setting is not repeated outside the servo's range or after a crash", () => {
+    const { world, tune, report } = setup();
+    world.calibrations.push({ oscillations: 480, steps: 400, center: 60, amplitude: 90, frequency: 8, seconds: 60 });
+    tune.start();
+    expect(tune.view()).toMatchObject({ best: { amplitude: 90 }, repeat: null });
+    expect(tune.runTrial(DIGIVICE, "repeat")).not.toBeNull();
+
+    world.calibrations[0].amplitude = 20;
+    expect(tune.runTrial(DIGIVICE, "repeat")).toBeNull();
+    report("idle", 1000);
+    report("idle", 0, { uptimeMs: 900, resetReason: "brownout" });
+    expect(tune.view()).toMatchObject({ phase: "ready", best: null, repeat: null });
+  });
+
   test("a trial starts only with the Digivice's step count", () => {
     const { world, tune } = setup();
     tune.start();

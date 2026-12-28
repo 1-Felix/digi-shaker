@@ -83,6 +83,8 @@ export interface SmartTuneState {
   current: Estimate | null;
   best: Estimate | null;
   next: Estimate | null;
+  worthwhile: boolean;
+  repeat: Estimate | null;
   trial: Setting & {
     digiviceStart: number;
     startSteps: number | null;
@@ -258,8 +260,8 @@ export function sendSmartTune(action: SmartTuneAction) {
   if (action === "undo") addToast("Previous setting restored", "success");
 }
 
-export function runTrial(digiviceStart: number) {
-  send({ type: "smartTune", action: "runTrial", digiviceStart });
+export function runTrial(digiviceStart: number, repeat: boolean) {
+  send({ type: "smartTune", action: "runTrial", digiviceStart, repeat });
 }
 
 export function submitTrial(digiviceStart: number, digiviceEnd: number) {

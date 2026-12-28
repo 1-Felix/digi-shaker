@@ -30,9 +30,9 @@ The real step rate is `frequency × ratio × duty cycle`. The ratio is the share
 
 The hill climb is simpler and its median is close, but it gets stuck in one of ten cases. These are simulated shakers. They show that the search works, not how much a real Digivice gains.
 
-### 2. Stop at 3% expected gain
+### 2. Advise stopping at 3% expected gain
 
-The tuner proposes no further trial when the best candidate is expected to gain less than 3%. In the simulation that takes a median of 5 trials when tuning starts from the five screenshot settings. It takes more when the Digivice registers few of the shakes, because noise then looks like a gain. The user can finish earlier at any time.
+The tuner says that another trial is unlikely to help when the best candidate is expected to gain less than 3%. The user can still run that candidate or repeat the best setting, because the estimate can be wrong. In the simulation that takes a median of 5 trials when tuning starts from the five screenshot settings. It takes more when the Digivice registers few of the shakes, because noise then looks like a gain. The user can finish earlier at any time.
 
 Settings within 3% of the highest measured rate count as a tie, and the gentlest of them wins. The servo cannot follow a wide swing at 8 Hz, so a larger amplitude can cost power and gain nothing.
 
