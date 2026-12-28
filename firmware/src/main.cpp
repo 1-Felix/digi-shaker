@@ -41,6 +41,15 @@ unsigned long lastStatusMs = 0;
 unsigned long lastWifiCheckMs = 0;
 constexpr unsigned long WIFI_RETRY_MS = 5000;
 
+// --- Connection diagnostics ---
+constexpr unsigned long DIAG_LOG_MS = 5000;
+constexpr unsigned long STALL_LOG_MS = 250;
+volatile uint32_t wifiDropCount = 0;    // written by the Wi-Fi event task
+volatile uint8_t wifiLastDropReason = 0; // wifi_err_reason_t, 0 = none yet
+unsigned long lastLoopMs = 0;
+unsigned long slowestLoopMs = 0; // since the last status
+unsigned long lastDiagLogMs = 0;
+
 // ============================================================
 // Reset reason
 // ============================================================
@@ -148,6 +157,14 @@ void broadcastStatus() {
     doc["angle"] = currentAngle;
     doc["uptimeMs"] = millis();
     doc["resetReason"] = resetReasonStr();
+    doc["slowestLoopMs"] = slowestLoopMs;
+    slowestLoopMs = 0;
+
+    JsonObject wifi = doc["wifi"].to<JsonObject>();
+    wifi["rssi"] = WiFi.RSSI();
+    wifi["channel"] = WiFi.channel();
+    wifi["dropCount"] = wifiDropCount;
+    wifi["lastDropReason"] = wifiLastDropReason;
 
     JsonObject params = doc["params"].to<JsonObject>();
     params["center"] = centerAngle;
@@ -275,6 +292,35 @@ void connectWifi() {
 }
 
 // ============================================================
+// Connection diagnostics
+// ============================================================
+
+void onWifiDisconnected(WiFiEvent_t event, WiFiEventInfo_t info) {
+    wifiLastDropReason = info.wifi_sta_disconnected.reason;
+    wifiDropCount = wifiDropCount + 1;
+    Serial.printf("[DIAG] %lu ms: Wi-Fi lost, reason %u\n",
+                  millis(), info.wifi_sta_disconnected.reason);
+}
+
+// A slow loop means the ESP32 held up the status messages, possibly because a
+// send blocked. Late messages without one were delayed on the network.
+void trackConnection(unsigned long now) {
+    unsigned long loopMs = now - lastLoopMs;
+    lastLoopMs = now;
+    if (loopMs > slowestLoopMs) slowestLoopMs = loopMs;
+
+    if (loopMs >= STALL_LOG_MS) {
+        Serial.printf("[DIAG] %lu ms: loop stalled for %lu ms\n", now, loopMs);
+    }
+    if (now - lastDiagLogMs >= DIAG_LOG_MS) {
+        lastDiagLogMs = now;
+        Serial.printf("[DIAG] %lu ms: rssi %d dBm, channel %d, drops %lu, clients %d, free heap %u\n",
+                      now, WiFi.RSSI(), WiFi.channel(), (unsigned long)wifiDropCount,
+                      ws.connectedClients(), ESP.getFreeHeap());
+    }
+}
+
+// ============================================================
 // Setup & Loop
 // ============================================================
 
@@ -304,12 +350,15 @@ void setup() {
     // Power saving lets the radio sleep between beacons, which delays status
     // messages and may drop the dashboard's connection
     WiFi.setSleep(false);
+    WiFi.onEvent(onWifiDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     connectWifi();
 
     ws.begin();
     ws.onEvent(onWebSocketEvent);
     Serial.print("[WS] Server started on port ");
     Serial.println(WS_PORT);
+
+    lastLoopMs = millis();
 }
 
 void loop() {
@@ -319,6 +368,7 @@ void loop() {
     ws.loop();
 
     unsigned long now = millis();
+    trackConnection(now);
 
     // Wi-Fi reconnection
     if (WiFi.status() != WL_CONNECTED && now - lastWifiCheckMs >= WIFI_RETRY_MS) {
