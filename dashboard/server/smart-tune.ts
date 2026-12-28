@@ -255,7 +255,7 @@ export class SmartTune {
 
   private exclude({ amplitude, frequency }: Setting): string {
     this.unstable.push({ amplitude, frequency });
-    return `Tuning now skips every setting with at least ${amplitude}° and ${frequency} Hz.`;
+    return `Tuning now skips settings at or above ${amplitude}° and ${frequency} Hz.`;
   }
 
   private voidTrial(notice: string) {

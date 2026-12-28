@@ -10,7 +10,7 @@
 - [x] 2.2 Mark trial sessions and compute the recent average
 - [x] 2.3 Let `Esp32Client` send trial settings without saving them, and skip auto-resume during a trial
 - [x] 2.4 Write the state machine in `server/smart-tune.ts` with tests
-- [ ] 2.5 Wire the messages in `server/index.ts`
+- [x] 2.5 Wire the messages in `server/index.ts`
 
 ## 3. Dashboard
 

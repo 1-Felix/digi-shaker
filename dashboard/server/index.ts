@@ -2,7 +2,11 @@ import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { Esp32Client } from "./esp32-client";
 import { getEncounterInfo } from "./encounter";
-import { getHistory, insertCalibration, deleteCalibration, getCalibrationRatio, getCalibrationHistory } from "./db";
+import { SmartTune } from "./smart-tune";
+import {
+  getHistory, insertCalibration, deleteCalibration, getCalibrationRatio, getCalibrationHistory,
+  getLastConfig, getObservations, getRecentAverage,
+} from "./db";
 import type { ServerWebSocket } from "bun";
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -70,6 +74,70 @@ function connectionMessage() {
 
 esp32.onConnectionChange(() => broadcast(connectionMessage()));
 
+// db.ts creates the config row when it opens the database
+const savedConfig = () => getLastConfig()!;
+
+// --- Smart tuning ---
+const smartTune = new SmartTune(
+  esp32,
+  { getConfig: savedConfig, getObservations, insertCalibration },
+  () => broadcast(smartTuneMessage()),
+);
+esp32.onStatus((status) => smartTune.onStatus(status));
+
+function smartTuneMessage() {
+  return { type: "smartTune", recent: getRecentAverage(), ...smartTune.view() };
+}
+
+/** The sliders follow this message. A status can carry trial settings. */
+function savedConfigMessage() {
+  return { type: "savedConfig", params: savedConfig() };
+}
+
+function calibrationMessage() {
+  const { center, amplitude, frequency } = savedConfig();
+  return {
+    type: "calibrationUpdate",
+    ...getCalibrationRatio(center, amplitude, frequency),
+    history: getCalibrationHistory(),
+  };
+}
+
+const ESP32_OFFLINE = "ESP32 not connected";
+const TRIAL_RUNNING = "A tuning trial is running. Stop it first.";
+const TRIAL_ENDING_COMMANDS = new Set(["stop", "tune", "resetCount"]);
+
+function sendError(ws: ServerWebSocket<unknown>, message: string) {
+  ws.send(JSON.stringify({ type: "error", message }));
+}
+
+function handleSmartTune(ws: ServerWebSocket<unknown>, data: { action?: unknown; steps?: unknown }) {
+  switch (data.action) {
+    case "start": smartTune.start(); break;
+    case "runTrial":
+      if (esp32.isConnected) smartTune.runTrial();
+      else sendError(ws, ESP32_OFFLINE);
+      break;
+    case "tooRough": smartTune.tooRough(); break;
+    case "discard": smartTune.discard(); break;
+    case "cancel": smartTune.cancel(); break;
+    case "submit": {
+      const refusal = smartTune.submit(typeof data.steps === "number" ? data.steps : NaN);
+      if (refusal) sendError(ws, refusal);
+      else broadcast(calibrationMessage());
+      break;
+    }
+    case "finish":
+      smartTune.finish();
+      broadcast(savedConfigMessage());
+      break;
+    case "undo":
+      smartTune.undo();
+      broadcast(savedConfigMessage());
+      break;
+  }
+}
+
 // --- Hono app ---
 const app = new Hono();
 
@@ -107,6 +175,8 @@ const server = Bun.serve({
 
       // Send current connection status
       ws.send(JSON.stringify(connectionMessage()));
+      ws.send(JSON.stringify(savedConfigMessage()));
+      ws.send(JSON.stringify(smartTuneMessage()));
     },
     message(ws, message) {
       try {
@@ -114,8 +184,13 @@ const server = Bun.serve({
 
         switch (data.type) {
           case "command":
+            if (data.action === "start" && smartTune.trialRunning) {
+              sendError(ws, TRIAL_RUNNING);
+              return;
+            }
+            if (TRIAL_ENDING_COMMANDS.has(data.action)) smartTune.abortTrial();
             if (!esp32.isConnected) {
-              ws.send(JSON.stringify({ type: "error", message: "ESP32 not connected" }));
+              sendError(ws, ESP32_OFFLINE);
               return;
             }
             if (data.action === "resetCount") {
@@ -125,15 +200,29 @@ const server = Bun.serve({
             }
             break;
           case "config":
+            if (smartTune.trialRunning) {
+              sendError(ws, TRIAL_RUNNING);
+              ws.send(JSON.stringify(savedConfigMessage()));
+              return;
+            }
             if (!esp32.isConnected) {
-              ws.send(JSON.stringify({ type: "error", message: "ESP32 not connected" }));
+              sendError(ws, ESP32_OFFLINE);
               return;
             }
             esp32.sendConfig(data.params);
+            broadcast(calibrationMessage());
+            broadcast(smartTuneMessage());
+            break;
+          case "smartTune":
+            handleSmartTune(ws, data);
             break;
           case "tune":
+            if (smartTune.trialRunning) {
+              sendError(ws, TRIAL_RUNNING);
+              return;
+            }
             if (!esp32.isConnected) {
-              ws.send(JSON.stringify({ type: "error", message: "ESP32 not connected" }));
+              sendError(ws, ESP32_OFFLINE);
               return;
             }
             esp32.sendTuneAngle(data.angle);
@@ -172,7 +261,7 @@ const server = Bun.serve({
           case "calibration": {
             const params = esp32.lastParams;
             if (!params) {
-              ws.send(JSON.stringify({ type: "error", message: "No ESP32 params available" }));
+              sendError(ws, "No ESP32 params available");
               return;
             }
             insertCalibration(
@@ -180,39 +269,18 @@ const server = Bun.serve({
               params.center, params.amplitude, params.frequency,
               data.shakingDurationS,
             );
-            const ratio = getCalibrationRatio(params.center, params.amplitude, params.frequency);
-            ws.send(JSON.stringify({
-              type: "calibrationUpdate",
-              ...ratio,
-              history: getCalibrationHistory(),
-            }));
+            ws.send(JSON.stringify(calibrationMessage()));
+            broadcast(smartTuneMessage());
             break;
           }
-          case "getCalibration": {
-            const params = esp32.lastParams;
-            const ratio = params
-              ? getCalibrationRatio(params.center, params.amplitude, params.frequency)
-              : { ratio: 1.0, source: "none", sampleCount: 0 };
-            ws.send(JSON.stringify({
-              type: "calibrationUpdate",
-              ...ratio,
-              history: getCalibrationHistory(),
-            }));
+          case "getCalibration":
+            ws.send(JSON.stringify(calibrationMessage()));
             break;
-          }
-          case "deleteCalibration": {
+          case "deleteCalibration":
             deleteCalibration(data.id);
-            const params = esp32.lastParams;
-            const ratio = params
-              ? getCalibrationRatio(params.center, params.amplitude, params.frequency)
-              : { ratio: 1.0, source: "none", sampleCount: 0 };
-            ws.send(JSON.stringify({
-              type: "calibrationUpdate",
-              ...ratio,
-              history: getCalibrationHistory(),
-            }));
+            ws.send(JSON.stringify(calibrationMessage()));
+            broadcast(smartTuneMessage());
             break;
-          }
         }
       } catch {
         // ignore malformed messages
