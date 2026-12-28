@@ -49,7 +49,7 @@ A trial stays within 1 Hz and a factor of 1.5 in amplitude of a setting that has
 - `ready`: a proposal is on display, or no further trial is worth it.
 - `preparing`: the server sent `stop` and the trial settings. It waits for an idle status that echoes those settings, and takes `stepCount` from that status.
 - `shaking`: the firmware runs one 60 second cycle. The first status after shaking ends gives the oscillation count, and the server sends `stop`. Trials use a 30 second rest so the firmware cannot start a second cycle first.
-- `reading`: the server waits for the Digivice's step count.
+- `reading`: the server waits for the Digivice's step count and subtracts the one from before the trial. It fills in the last count as the start of the next trial, and marks it as outdated once the shaker has moved.
 
 ### 5. Trial settings are never saved
 

@@ -1,6 +1,6 @@
-import { createSignal, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
 import {
-  calibrationData, esp32Connected, sendCommand, sendSmartTune, smartTune, status, submitTrialSteps,
+  calibrationData, esp32Connected, runTrial, sendCommand, sendSmartTune, smartTune, status, submitTrial,
   type Estimate, type Setting, type SmartTuneState,
 } from "../lib/ws";
 
@@ -52,7 +52,8 @@ function Off(props: { tune: SmartTuneState }) {
       </p>
       <p class="tune-text">
         Smart tuning looks for the setting with the most real steps per minute. It shakes for
-        60 seconds at a time, and after each run you enter how many steps the Digivice counted.
+        60 seconds at a time. You enter the Digivice's total step count before the first run and
+        after each run, and the difference is worked out for you.
       </p>
       <div class="btn-row">
         <button class="btn-primary" onClick={() => sendSmartTune("start")}>Start</button>
@@ -68,9 +69,63 @@ function Off(props: { tune: SmartTuneState }) {
   );
 }
 
-function Ready(props: { tune: SmartTuneState }) {
+/** A number field that starts with a known count and keeps what the user types over it. */
+function createCount(known: () => number | null) {
+  // Every server message replaces the state. The memo keeps an unchanged count
+  // from overwriting the field while the user types.
+  const initial = createMemo(known);
+  const [count, setCount] = createSignal(initial() ?? NaN);
+  createEffect(on(initial, (value) => setCount(value ?? NaN), { defer: true }));
+  return { initial, count, setCount };
+}
+
+const isCount = (count: number) => Number.isSafeInteger(count) && count >= 0;
+
+function CountField(props: {
+  id: string; label: string; hint?: string; warn?: boolean; field: ReturnType<typeof createCount>;
+  invalid?: boolean; errorId?: string;
+}) {
+  const describedBy = () =>
+    [props.hint && `${props.id}-hint`, props.errorId].filter(Boolean).join(" ") || undefined;
   return (
-    <>
+    <div class="tune-count">
+      <label for={props.id}>{props.label}</label>
+      <input
+        id={props.id}
+        type="number"
+        inputmode="numeric"
+        min="0"
+        step="1"
+        required
+        value={props.field.initial() ?? ""}
+        aria-describedby={describedBy()}
+        aria-invalid={props.invalid}
+        onInput={(e) => props.field.setCount(e.currentTarget.valueAsNumber)}
+      />
+      <Show when={props.hint}>
+        <span class="tune-label" classList={{ "tune-warning": props.warn }} id={`${props.id}-hint`}>{props.hint}</span>
+      </Show>
+    </div>
+  );
+}
+
+function Ready(props: { tune: SmartTuneState }) {
+  const start = createCount(() => props.tune.digiviceCount?.steps ?? null);
+  const hint = () => {
+    const last = props.tune.digiviceCount;
+    if (!last) return "Enter this before you run the trial.";
+    return last.outdated
+      ? "This is the last count you entered. The shaker has moved since, so update it."
+      : "This is the last count you entered. Change it if the Digivice shows something else.";
+  };
+
+  function run(event: SubmitEvent) {
+    event.preventDefault();
+    if (isCount(start.count())) runTrial(start.count());
+  }
+
+  return (
+    <form onSubmit={run}>
       <Show
         when={props.tune.next}
         fallback={
@@ -86,9 +141,13 @@ function Ready(props: { tune: SmartTuneState }) {
             <div class="tune-label">Next setting to try</div>
             <div class="tune-setting">{settingLabel(next())}</div>
             <p class="tune-text">Expected: {rateLabel(next())} ({rangeLabel(next())})</p>
-            <p class="tune-text">
-              Write down the Digivice's step count before you run the trial. You need it afterwards.
-            </p>
+            <CountField
+              id="tune-start"
+              label="Total steps on the Digivice now"
+              hint={hint()}
+              warn={props.tune.digiviceCount?.outdated}
+              field={start}
+            />
           </>
         )}
       </Show>
@@ -111,25 +170,26 @@ function Ready(props: { tune: SmartTuneState }) {
         <Show when={props.tune.next}>
           <button
             class="btn-primary"
-            disabled={!esp32Connected()}
+            type="submit"
+            disabled={!esp32Connected() || !isCount(start.count())}
             aria-describedby={esp32Connected() ? undefined : "tune-offline"}
-            onClick={() => sendSmartTune("runTrial")}
           >
             Run trial
           </button>
-          <button class="btn-secondary" onClick={() => sendSmartTune("tooRough")}>Too rough</button>
+          <button class="btn-secondary" type="button" onClick={() => sendSmartTune("tooRough")}>Too rough</button>
         </Show>
         <Show when={props.tune.best}>
           <button
+            type="button"
             class={props.tune.next ? "btn-secondary" : "btn-primary"}
             onClick={() => sendSmartTune("finish")}
           >
             Use best
           </button>
         </Show>
-        <button class="btn-secondary" onClick={() => sendSmartTune("cancel")}>Cancel</button>
+        <button class="btn-secondary" type="button" onClick={() => sendSmartTune("cancel")}>Cancel</button>
       </div>
-    </>
+    </form>
   );
 }
 
@@ -181,48 +241,49 @@ function Running(props: { trial: Trial; preparing: boolean }) {
 }
 
 function Reading(props: { trial: Trial }) {
-  const [steps, setSteps] = createSignal(NaN);
-  const max = () => props.trial.oscillations ?? 0;
-  const valid = () => Number.isInteger(steps()) && steps() >= 0 && steps() <= max();
-  const invalid = () => !Number.isNaN(steps()) && !valid();
+  const start = createCount(() => props.trial.digiviceStart);
+  const end = createCount(() => null);
+  const shakes = () => props.trial.oscillations ?? 0;
+  const steps = () => end.count() - start.count();
+  const entered = () => isCount(start.count()) && isCount(end.count());
+  const error = () => {
+    if (!entered()) return "";
+    if (steps() < 0) return "The total after the run is lower than before it. Check both numbers.";
+    if (steps() > shakes()) {
+      return `That would be ${steps()} steps, but the shaker made only ${shakes()} shakes. Check both numbers.`;
+    }
+    return "";
+  };
+  const valid = () => entered() && !error();
 
   function save(event: SubmitEvent) {
     event.preventDefault();
-    if (valid()) submitTrialSteps(steps());
+    if (valid()) submitTrial(start.count(), end.count());
   }
 
   return (
     <form onSubmit={save}>
       <div class="tune-label">Trial finished</div>
       <div class="tune-setting">{settingLabel(props.trial)}</div>
-      <p class="tune-text">
-        <label for="tune-steps">Steps the Digivice counted during the run</label>
-        <br />
-        <span class="tune-label" id="tune-steps-hint">
-          The count it shows now, minus the count you wrote down.
-        </span>
+      <CountField
+        id="tune-end" label="Total steps on the Digivice now" field={end}
+        invalid={!!error()} errorId="tune-count-error"
+      />
+      <CountField
+        id="tune-start" label="Total steps before the run" field={start}
+        invalid={!!error()} errorId="tune-count-error"
+      />
+      <p class="tune-text" role="status">
+        {valid() ? `The Digivice counted ${steps()} steps from ${shakes()} shakes.` : ""}
       </p>
-      <div class="tune-entry">
-        <input
-          id="tune-steps"
-          type="number"
-          inputmode="numeric"
-          min="0"
-          max={max()}
-          step="1"
-          aria-describedby="tune-steps-hint tune-steps-error"
-          aria-invalid={invalid()}
-          onInput={(e) => setSteps(e.currentTarget.valueAsNumber)}
-        />
-        <button class="btn-primary" type="submit" disabled={!valid()}>Save</button>
-      </div>
-      <p class="tune-error" id="tune-steps-error" role="alert">
-        {invalid() ? `Enter a whole number from 0 to ${max()}.` : ""}
-      </p>
+      <p class="tune-error" id="tune-count-error" role="alert">{error()}</p>
       <p class="tune-text">
         Did a battle interrupt the run? Then the count is too low, so discard it.
       </p>
-      <button class="btn-secondary" type="button" onClick={() => sendSmartTune("discard")}>Discard</button>
+      <div class="btn-row">
+        <button class="btn-primary" type="submit" disabled={!valid()}>Save</button>
+        <button class="btn-secondary" type="button" onClick={() => sendSmartTune("discard")}>Discard</button>
+      </div>
     </form>
   );
 }
