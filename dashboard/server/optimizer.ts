@@ -114,6 +114,11 @@ function expectedGain(candidate: Estimate, incumbent: number): number {
   return (stepsPerMin - incumbent) * normalCdf(z) + uncertainty * density;
 }
 
+/** What the observations say about one setting, or null when there are none. */
+export function estimate(observations: Observation[], setting: Setting): Estimate | null {
+  return observations.length === 0 ? null : fit(observations)(setting);
+}
+
 export interface Limits {
   /** Largest amplitude that stays inside the servo's 0-180 degree range. */
   maxAmplitude: number;

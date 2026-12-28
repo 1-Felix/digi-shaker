@@ -1,0 +1,330 @@
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import type { ShakeParams } from "./db";
+import type { Esp32Status } from "./esp32-client";
+import type { Observation } from "./optimizer";
+import { SmartTune } from "./smart-tune";
+
+const saved: ShakeParams = { center: 60, amplitude: 10, frequency: 6, shakeDuration: 30, restDuration: 10 };
+const TRIAL_SHAKES = 360;
+const CRASHES = ["brownout", "panic", "int_wdt", "task_wdt", "wdt"];
+
+/** A shaker and a store that keep only what the real ones would show the user. */
+function setup(config = saved) {
+  const world = {
+    saved: { ...config },
+    calibrations: [] as Array<Observation & { center: number; seconds: number }>,
+    applied: { ...config },
+    moving: false,
+    trialEnded: true,
+    changes: 0,
+  };
+  const tune = new SmartTune(
+    {
+      beginTrial(params) { world.applied = params; world.trialEnded = false; return true; },
+      endTrial() { world.applied = world.saved; world.trialEnded = true; },
+      sendCommand(action) { world.moving = action === "start"; return true; },
+      sendConfig(params) { world.saved = params; world.applied = params; return true; },
+    },
+    {
+      getConfig: () => world.saved,
+      getObservations: (center) => world.calibrations.filter((c) => c.center === center),
+      insertCalibration(oscillations, steps, center, amplitude, frequency, seconds) {
+        world.calibrations.push({ oscillations, steps, center, amplitude, frequency, seconds });
+      },
+    },
+    () => world.changes++,
+  );
+  let uptimeMs = 100_000;
+  function report(state: Esp32Status["state"], stepCount: number, extra: Partial<Esp32Status> = {}) {
+    uptimeMs += 500;
+    tune.onStatus({
+      type: "status", state, stepCount, cycleCount: 0, angle: 60,
+      uptimeMs, resetReason: "poweron", params: world.applied, ...extra,
+    });
+  }
+  /** Runs a whole trial and leaves the tuner waiting for the reading. */
+  function shake(startSteps = 1000) {
+    tune.runTrial();
+    report("idle", startSteps);
+    const { expectedOscillations } = tune.view().trial!;
+    report("shaking", startSteps + 4);
+    report("resting", startSteps + expectedOscillations);
+    return expectedOscillations;
+  }
+  return { world, tune, report, shake };
+}
+
+beforeEach(() => { jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); });
+
+describe("a tuning session", () => {
+  test("measures the current setting, then a new one, and applies the best", () => {
+    const { world, tune, report } = setup();
+    expect(tune.view()).toMatchObject({ phase: "off", current: null, best: null, trial: null });
+
+    tune.start();
+    expect(tune.view()).toMatchObject({ phase: "ready", next: { amplitude: 10, frequency: 6 } });
+
+    tune.runTrial();
+    expect(tune.view()).toMatchObject({ phase: "preparing", trial: { startSteps: null, expectedOscillations: TRIAL_SHAKES } });
+    expect(world.applied).toEqual({ center: 60, amplitude: 10, frequency: 6, shakeDuration: 60, restDuration: 30 });
+    expect(world.moving).toBe(false);
+
+    report("idle", 1000);
+    expect(tune.view()).toMatchObject({ phase: "shaking", trial: { startSteps: 1000, oscillations: null } });
+    expect(world.moving).toBe(true);
+
+    report("idle", 1000);
+    report("shaking", 1003);
+    jest.advanceTimersByTime(60_000);
+    report("resting", 1359);
+    expect(tune.view()).toMatchObject({ phase: "reading", trial: { startSteps: 1000, oscillations: 359 } });
+    expect(world).toMatchObject({ moving: false, applied: saved, saved, calibrations: [] });
+
+    expect(tune.submit(108)).toBeNull();
+    expect(world.calibrations).toEqual([
+      { oscillations: 359, steps: 108, center: 60, amplitude: 10, frequency: 6, seconds: 60 },
+    ]);
+    const { next } = tune.view();
+    expect(next).not.toMatchObject({ amplitude: 10, frequency: 6 });
+
+    tune.runTrial();
+    report("idle", 1359);
+    report("shaking", 1360);
+    const shakes = next!.frequency * 60;
+    report("resting", 1359 + shakes);
+    tune.submit(Math.round(shakes * 0.6));
+    expect(world.saved).toEqual(saved);
+
+    tune.finish();
+    const tuned = { ...saved, amplitude: next!.amplitude, frequency: next!.frequency };
+    expect(world).toMatchObject({ saved: tuned, applied: tuned });
+    expect(tune.view()).toMatchObject({ phase: "off", previous: { amplitude: 10, frequency: 6 } });
+
+    tune.undo();
+    expect(world).toMatchObject({ saved, applied: saved });
+    expect(tune.view().previous).toBeNull();
+  });
+
+  test("reports rates with rest time included", () => {
+    const { tune, shake } = setup();
+    tune.start();
+    tune.submit(shake() / 2);
+
+    // Half of 6 Hz is 180 steps per minute of shaking, and 30 of 40 seconds are shaking
+    const { current, best } = tune.view();
+    expect(current).toEqual(best);
+    expect(current!.stepsPerMin).toBeCloseTo(135, 0);
+  });
+
+  test("accepts only whole step counts up to the oscillation count", () => {
+    const { world, tune, shake } = setup();
+    tune.start();
+    expect(tune.submit(10)).not.toBeNull();
+    shake();
+
+    for (const steps of [-1, 1.5, TRIAL_SHAKES + 1, NaN, "12" as unknown as number, undefined as unknown as number]) {
+      expect(tune.submit(steps)).not.toBeNull();
+    }
+    expect(world.calibrations).toEqual([]);
+    expect(tune.view().phase).toBe("reading");
+    expect(tune.submit(0)).toBeNull();
+    expect(world.calibrations).toHaveLength(1);
+  });
+
+  test("keeps the swing inside the servo's range", () => {
+    const { world, tune, shake } = setup({ ...saved, center: 165 });
+    tune.start();
+    tune.submit(shake());
+    for (let i = 0; i < 10 && tune.view().next; i++) {
+      expect(tune.view().next!.amplitude).toBeLessThanOrEqual(15);
+      tune.submit(shake());
+    }
+    expect(world.calibrations.length).toBeGreaterThan(2);
+  });
+
+  test("stores the reading for the center angle of the trial", () => {
+    const { world, tune, shake } = setup();
+    tune.start();
+    shake();
+    world.saved = { ...saved, center: 80 };
+    tune.submit(100);
+    expect(world.calibrations[0].center).toBe(60);
+    expect(tune.view().current).toBeNull();
+  });
+
+  test("finishing without a better setting leaves nothing to undo", () => {
+    const { world, tune, shake } = setup();
+    tune.start();
+    tune.submit(shake());
+    tune.finish();
+    expect(tune.view()).toMatchObject({ phase: "off", previous: null });
+    expect(world.saved).toEqual(saved);
+  });
+
+  test("announces every change", () => {
+    const { world, tune } = setup();
+    tune.start();
+    tune.runTrial();
+    tune.cancel();
+    expect(world.changes).toBe(3);
+  });
+});
+
+describe("leaving a trial early", () => {
+  type World = ReturnType<typeof setup>;
+  const prepare = ({ tune }: World) => { tune.start(); tune.runTrial(); };
+  const command = (w: World) => { prepare(w); w.report("idle", 1000); };
+  const shaking = (w: World) => { command(w); w.report("shaking", 1100); };
+
+  const routes: Record<string, [arrange: (w: World) => void, act: (w: World) => void]> = {
+    "the ESP32 never takes the trial settings": [prepare, () => jest.advanceTimersByTime(10_000)],
+    "the shaker never starts": [command, (w) => { w.report("idle", 1000); jest.advanceTimersByTime(10_000); }],
+    "the shake is too short": [shaking, (w) => w.report("idle", 1000 + 0.94 * TRIAL_SHAKES)],
+    "the shake is too long": [shaking, (w) => w.report("resting", 1000 + 1.06 * TRIAL_SHAKES)],
+    "the settings change": [shaking, (w) => w.report("shaking", 1200, { params: saved })],
+    "the settings change before the first shake": [command, (w) => w.report("idle", 1000, { params: saved })],
+    "the ESP32 restarts": [shaking, (w) => w.report("idle", 0, { uptimeMs: 900, params: saved })],
+    "the ESP32 crashes": [shaking, (w) => w.report("idle", 0, { uptimeMs: 900, resetReason: "brownout" })],
+    "a command aborts it while preparing": [prepare, (w) => w.tune.abortTrial()],
+    "a command aborts it while shaking": [shaking, (w) => w.tune.abortTrial()],
+    "the user finds it too rough while preparing": [prepare, (w) => w.tune.tooRough()],
+    "the user finds it too rough while shaking": [shaking, (w) => w.tune.tooRough()],
+  };
+
+  for (const [name, [arrange, act]] of Object.entries(routes)) {
+    test(`stops the shaker and keeps the saved settings when ${name}`, () => {
+      const w = setup();
+      arrange(w);
+      expect(w.tune.trialRunning).toBe(true);
+      expect(w.world.trialEnded).toBe(false);
+
+      act(w);
+
+      expect(w.world).toEqual({
+        saved, applied: saved, moving: false, trialEnded: true, calibrations: [],
+        changes: expect.any(Number),
+      });
+      expect(w.tune.view()).toMatchObject({ phase: "ready", trial: null, notice: expect.any(String) });
+    });
+  }
+
+  test("cancelling ends tuning", () => {
+    const w = setup();
+    shaking(w);
+    w.tune.cancel();
+    expect(w.world).toMatchObject({ saved, applied: saved, moving: false, trialEnded: true });
+    expect(w.tune.view()).toMatchObject({ phase: "off", trial: null, notice: null });
+  });
+
+  test("a trial inside the 5% tolerance counts", () => {
+    const w = setup();
+    shaking(w);
+    w.report("resting", 1000 + 0.96 * TRIAL_SHAKES);
+    expect(w.tune.view().phase).toBe("reading");
+  });
+
+  test("a late response still counts, and the timers stop with it", () => {
+    const w = setup();
+    prepare(w);
+    jest.advanceTimersByTime(9_000);
+    w.report("shaking", 990, { params: saved });
+    w.report("idle", 1000);
+    jest.advanceTimersByTime(9_000);
+    w.report("shaking", 1002);
+    jest.advanceTimersByTime(60_000);
+    expect(w.tune.view().phase).toBe("shaking");
+  });
+
+  test("a trial waits for the last shake to stop, even with matching settings", () => {
+    const { world, tune, report } = setup({ ...saved, shakeDuration: 60, restDuration: 30 });
+    tune.start();
+    tune.runTrial();
+    report("shaking", 990);
+    expect(tune.view().phase).toBe("preparing");
+    expect(world.moving).toBe(false);
+    report("idle", 1000);
+    expect(tune.view().trial?.startSteps).toBe(1000);
+  });
+
+  test("a new trial clears the notice", () => {
+    const w = setup();
+    shaking(w);
+    w.tune.abortTrial();
+    w.tune.runTrial();
+    expect(w.tune.view().notice).toBeNull();
+  });
+});
+
+describe("a trial that is too violent", () => {
+  const isRepeated = (tune: SmartTune) => tune.view().next?.amplitude === 10 && tune.view().next?.frequency === 6;
+
+  for (const reason of CRASHES) {
+    test(`is not proposed again after a reboot by ${reason}`, () => {
+      const { tune, report } = setup();
+      tune.start();
+      tune.runTrial();
+      report("idle", 1000);
+      report("idle", 0, { uptimeMs: 900, resetReason: reason });
+      expect(isRepeated(tune)).toBe(false);
+      expect(tune.view().notice).toContain(reason);
+    });
+  }
+
+  test("is recognized when the ESP32 had just booted before the trial", () => {
+    const { tune, report } = setup();
+    tune.start();
+    tune.runTrial();
+    report("idle", 0, { uptimeMs: 2_000 });
+    report("shaking", 100, { uptimeMs: 20_000 });
+    report("idle", 0, { uptimeMs: 8_000, resetReason: "brownout" });
+    expect(isRepeated(tune)).toBe(false);
+  });
+
+  for (const reason of ["poweron", "software", undefined]) {
+    test(`may be repeated after a reboot by ${reason}`, () => {
+      const { tune, report } = setup();
+      tune.start();
+      tune.runTrial();
+      report("idle", 1000);
+      report("idle", 0, { uptimeMs: 900, resetReason: reason });
+      expect(isRepeated(tune)).toBe(true);
+    });
+  }
+
+  test("is skipped after the user rejects the proposal, until tuning ends", () => {
+    const { tune } = setup();
+    tune.start();
+    tune.tooRough();
+    expect(tune.view()).toMatchObject({ phase: "ready", next: null });
+    tune.runTrial();
+    expect(tune.view().phase).toBe("ready");
+
+    tune.cancel();
+    tune.start();
+    expect(isRepeated(tune)).toBe(true);
+  });
+});
+
+describe("waiting for the reading", () => {
+  test("ends without a calibration when the shaker moves again", () => {
+    const { world, tune, report, shake } = setup();
+    tune.start();
+    shake();
+    world.moving = true;
+    report("shaking", 1400);
+    expect(tune.view()).toMatchObject({ phase: "ready", notice: expect.any(String) });
+    expect(world.moving).toBe(true);
+    expect(tune.submit(100)).not.toBeNull();
+    expect(world.calibrations).toEqual([]);
+  });
+
+  test("ends without a calibration when the user discards it", () => {
+    const { world, tune, shake } = setup();
+    tune.start();
+    shake();
+    tune.discard();
+    expect(tune.view().phase).toBe("ready");
+    expect(world.calibrations).toEqual([]);
+  });
+});
