@@ -97,6 +97,7 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
+            &MenuItem::new(app, format!("Version {}", app.package_info().version), false, None::<&str>)?,
             &MenuItem::with_id(app, "toggle", "Show or hide", true, None::<&str>)?,
             &listen,
             &sound,
