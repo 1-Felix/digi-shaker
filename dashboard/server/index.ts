@@ -83,7 +83,13 @@ const smartTune = new SmartTune(
   { getConfig: savedConfig, getObservations, insertCalibration },
   () => broadcast(smartTuneMessage()),
 );
-esp32.onStatus((status) => smartTune.onStatus(status));
+let lastState: string | null = null;
+esp32.onStatus((status) => {
+  smartTune.onStatus(status);
+  // The end of a shake changes the recent average
+  if (lastState === "shaking" && status.state !== "shaking") broadcast(smartTuneMessage());
+  lastState = status.state;
+});
 
 function smartTuneMessage() {
   return { type: "smartTune", recent: getRecentAverage(), ...smartTune.view() };
@@ -130,10 +136,12 @@ function handleSmartTune(ws: ServerWebSocket<unknown>, data: { action?: unknown;
     case "finish":
       smartTune.finish();
       broadcast(savedConfigMessage());
+      broadcast(calibrationMessage());
       break;
     case "undo":
       smartTune.undo();
       broadcast(savedConfigMessage());
+      broadcast(calibrationMessage());
       break;
   }
 }
