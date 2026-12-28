@@ -128,10 +128,18 @@ function calibrationMessage() {
 const ESP32_OFFLINE = "ESP32 not connected";
 const STOP_WHEN_BACK = "ESP32 not connected. The shaker will be stopped when it reconnects.";
 const TRIAL_RUNNING = "A tuning trial is running. Stop it first.";
-const TRIAL_ENDING_COMMANDS = new Set(["stop", "tune", "resetCount"]);
 
 function sendError(ws: ServerWebSocket<unknown>, message: string) {
   ws.send(JSON.stringify({ type: "error", message }));
+}
+
+function resumeTrial() {
+  // Going on before the countdown ends must not lose the encounter
+  if (battle.isCounting) {
+    esp32.sendResetCount();
+    battle.clear();
+  }
+  smartTune.resume();
 }
 
 function handleSmartTune(
@@ -149,6 +157,11 @@ function handleSmartTune(
       break;
     }
     case "tooRough": smartTune.tooRough(); break;
+    case "resume":
+      if (esp32.isConnected) resumeTrial();
+      else sendError(ws, ESP32_OFFLINE);
+      break;
+    case "finishEarly": smartTune.finishEarly(); break;
     case "discard": smartTune.discard(); break;
     case "cancel": smartTune.cancel(); break;
     case "submit": {
@@ -216,11 +229,13 @@ const server = Bun.serve({
 
         switch (data.type) {
           case "command":
-            if (data.action === "start" && smartTune.trialRunning) {
+            if (data.action === "start" && smartTune.trialRunning && !smartTune.trialPaused) {
               sendError(ws, TRIAL_RUNNING);
               return;
             }
-            if (TRIAL_ENDING_COMMANDS.has(data.action)) smartTune.abortTrial();
+            if (data.action === "tune") smartTune.abortTrial();
+            // An encounter marked by hand is a battle that interrupts the trial
+            if (data.action === "stop" || data.action === "resetCount") smartTune.pause();
             if (!esp32.isConnected) {
               if (data.action === "stop") esp32.sendCommand("stop");
               sendError(ws, data.action === "stop" ? STOP_WHEN_BACK : ESP32_OFFLINE);
@@ -229,6 +244,8 @@ const server = Bun.serve({
             if (data.action === "resetCount") {
               esp32.sendResetCount();
               battle.clear();
+            } else if (data.action === "start" && smartTune.trialPaused) {
+              resumeTrial();
             } else {
               // Starting again before the countdown ends must not carry the old count over.
               if (data.action === "start" && battle.isCounting) esp32.sendResetCount();
@@ -237,6 +254,7 @@ const server = Bun.serve({
             break;
           case "battle":
             battle.heard(Date.now());
+            smartTune.battleHeard();
             break;
           case "keepCount":
             battle.keepCount();

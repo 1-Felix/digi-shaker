@@ -78,7 +78,7 @@ export interface Estimate extends Setting {
 }
 
 export interface SmartTuneState {
-  phase: "off" | "ready" | "preparing" | "shaking" | "reading";
+  phase: "off" | "ready" | "preparing" | "shaking" | "pausing" | "paused" | "reading";
   recent: { shakesPerMin: number; stepsPerMin: number } | null;
   current: Estimate | null;
   best: Estimate | null;
@@ -89,7 +89,8 @@ export interface SmartTuneState {
     digiviceStart: number;
     startSteps: number | null;
     expectedOscillations: number;
-    oscillations: number | null;
+    oscillations: number;
+    usable: boolean;
   } | null;
   digiviceCount: { steps: number; outdated: boolean } | null;
   previous: Setting | null;
@@ -252,7 +253,7 @@ export function deleteCalibrationSample(id: number) {
   }
 }
 
-type SmartTuneAction = "start" | "tooRough" | "discard" | "finish" | "cancel" | "undo";
+type SmartTuneAction = "start" | "tooRough" | "resume" | "finishEarly" | "discard" | "finish" | "cancel" | "undo";
 
 export function sendSmartTune(action: SmartTuneAction) {
   if (!send({ type: "smartTune", action })) return;
@@ -270,9 +271,9 @@ export function submitTrial(digiviceStart: number, digiviceEnd: number) {
   }
 }
 
+/** True from the start of a trial until its shaking is over, pauses included. */
 export function trialRunning() {
-  const phase = smartTune()?.phase;
-  return phase === "preparing" || phase === "shaking";
+  return ["preparing", "shaking", "pausing", "paused"].includes(smartTune()?.phase ?? "off");
 }
 
 // Initialize on import
