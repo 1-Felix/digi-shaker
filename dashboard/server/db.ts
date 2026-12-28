@@ -267,7 +267,7 @@ export function getCalibrationHistory(): ConfigEfficiency[] {
     shaking_duration_s: number | null;
   }>;
 
-  // Get current config for computed throughput fallback
+  // Throughput counts rest time, so it depends on the current config
   const currentConfig = getLastConfig();
   const shakeDuration = currentConfig?.shakeDuration ?? 30;
   const restDuration = currentConfig?.restDuration ?? 5;
@@ -313,10 +313,9 @@ export function getCalibrationHistory(): ConfigEfficiency[] {
     if (measuredSamples.length > 0) {
       const totalSteps = measuredSamples.reduce((sum, s) => sum + s.actualSteps, 0);
       const totalDurationS = measuredSamples.reduce((sum, s) => sum + (s.shakingDurationS ?? 0), 0);
-      config.throughput = totalSteps / (totalDurationS / 60);
+      config.throughput = totalSteps / (totalDurationS / 60) * dutyCycle;
       config.throughputMeasured = true;
     } else {
-      // Computed: freq × avgRatio × 60 × dutyCycle
       config.throughput = config.frequency * config.avgRatio * 60 * dutyCycle;
       config.throughputMeasured = false;
     }
