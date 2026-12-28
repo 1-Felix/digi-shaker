@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-j
 import AddressForm from "./AddressForm";
 import { openConnection, type Connection } from "./connection";
 import Readout from "./Readout";
+import { createUpdates } from "./updates";
 import {
   initialOverlay,
   normalizeAddress,
@@ -16,6 +17,7 @@ import {
 export default function App() {
   const [address, setAddress] = createSignal(localStorage.getItem("address") ?? "");
   const [overlay, setOverlay] = createSignal(initialOverlay(normalizeAddress(address())));
+  const updates = createUpdates();
   const [editing, setEditing] = createSignal(false);
   let connection: Connection | undefined;
 
@@ -70,7 +72,7 @@ export default function App() {
         when={!editing() && linked()}
         fallback={<AddressForm address={address()} onSave={save} onCancel={() => setEditing(false)} />}
       >
-        {(overlay) => <Readout overlay={overlay()} onCommand={sendCommand} />}
+        {(overlay) => <Readout overlay={overlay()} update={updates.update()} onCommand={sendCommand} onUpdate={updates.install} />}
       </Show>
     </main>
   );

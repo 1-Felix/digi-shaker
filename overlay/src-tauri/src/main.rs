@@ -15,6 +15,7 @@ fn main() {
             let _ = show(&main_window(app));
         }))
         .plugin(tauri_plugin_websocket::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 // The plugin needs the size to see whether any corner of the window

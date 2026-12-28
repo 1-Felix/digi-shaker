@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-updater": "^2.14",
     "@tauri-apps/plugin-websocket": "^2.5.1",
+    "@tauri-apps/plugin-window-state": "^2.4",
     "solid-js": "^1.9.21"
   },
   "devDependencies": {

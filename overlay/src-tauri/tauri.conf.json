@@ -30,6 +30,12 @@
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "PUBKEY",
+      "endpoints": ["https://github.com/1-Felix/digi-shaker/releases/latest/download/latest.json"]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
