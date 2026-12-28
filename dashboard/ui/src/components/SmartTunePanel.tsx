@@ -23,8 +23,11 @@ export default function SmartTunePanel() {
               <Match when={tune().phase === "reading" && tune().trial}>
                 {(trial) => <Reading trial={trial()} />}
               </Match>
+              <Match when={tune().phase === "paused" && tune().trial}>
+                {(trial) => <Paused trial={trial()} />}
+              </Match>
               <Match when={tune().trial}>
-                {(trial) => <Running trial={trial()} preparing={tune().phase === "preparing"} />}
+                {(trial) => <Running trial={trial()} phase={tune().phase} />}
               </Match>
             </Switch>
           </>
@@ -234,18 +237,16 @@ function Rate(props: { name: string; estimate: Estimate }) {
 
 type Trial = NonNullable<SmartTuneState["trial"]>;
 
-function Running(props: { trial: Trial; preparing: boolean }) {
+function Progress(props: { trial: Trial }) {
   const expected = () => props.trial.expectedOscillations;
   const done = () => {
-    const { startSteps } = props.trial;
-    if (startSteps === null) return 0;
-    return Math.min(Math.max((status()?.stepCount ?? 0) - startSteps, 0), expected());
+    const { startSteps, oscillations } = props.trial;
+    const current = startSteps === null ? 0 : Math.max((status()?.stepCount ?? 0) - startSteps, 0);
+    return Math.min(oscillations + current, expected());
   };
   const progress = () => `${done()} of ${expected()} shakes`;
   return (
     <>
-      <div class="tune-label">{props.preparing ? "Preparing the trial" : "Trial is running"}</div>
-      <div class="tune-setting">{settingLabel(props.trial)}</div>
       <div
         class="tune-progress"
         role="progressbar"
@@ -262,9 +263,61 @@ function Running(props: { trial: Trial; preparing: boolean }) {
           {progress()}
         </Show>
       </p>
+    </>
+  );
+}
+
+const RUNNING_LABELS: Partial<Record<SmartTuneState["phase"], string>> = {
+  preparing: "Preparing the trial",
+  shaking: "Trial is running",
+  pausing: "Pausing the trial",
+};
+
+function Running(props: { trial: Trial; phase: SmartTuneState["phase"] }) {
+  return (
+    <>
+      <div class="tune-label">{RUNNING_LABELS[props.phase]}</div>
+      <div class="tune-setting">{settingLabel(props.trial)}</div>
+      <Progress trial={props.trial} />
+      <Show when={props.phase === "shaking"}>
+        <p class="tune-text">
+          Pause as soon as a battle starts. The Digivice stops counting then, so every second of extra
+          shaking makes this setting look about 2% worse.
+        </p>
+      </Show>
       <div class="btn-row">
-        <button class="btn-danger" onClick={() => sendCommand("stop")}>Stop</button>
-        <button class="btn-secondary" onClick={() => sendSmartTune("tooRough")}>Too rough</button>
+        <Show
+          when={props.phase !== "pausing"}
+          fallback={<button class="btn-secondary" onClick={() => sendSmartTune("discard")}>Discard</button>}
+        >
+          <button class="btn-danger" onClick={() => sendCommand("stop")}>
+            {props.phase === "shaking" ? "Pause" : "Stop"}
+          </button>
+          <button class="btn-secondary" onClick={() => sendSmartTune("tooRough")}>Too rough</button>
+        </Show>
+      </div>
+    </>
+  );
+}
+
+function Paused(props: { trial: Trial }) {
+  return (
+    <>
+      <div class="tune-label">Trial is paused</div>
+      <div class="tune-setting">{settingLabel(props.trial)}</div>
+      <Progress trial={props.trial} />
+      <p class="tune-text">
+        After a battle, put the Digivice back and resume. Move it gently, because steps it counts while
+        you handle it count for this trial too.
+      </p>
+      <div class="btn-row">
+        <button class="btn-primary" disabled={!esp32Connected()} onClick={() => sendSmartTune("resume")}>
+          Resume
+        </button>
+        <Show when={props.trial.usable}>
+          <button class="btn-secondary" onClick={() => sendSmartTune("finishEarly")}>Finish now</button>
+        </Show>
+        <button class="btn-secondary" onClick={() => sendSmartTune("discard")}>Discard</button>
       </div>
     </>
   );
@@ -273,7 +326,7 @@ function Running(props: { trial: Trial; preparing: boolean }) {
 function Reading(props: { trial: Trial }) {
   const start = createCount(() => props.trial.digiviceStart);
   const end = createCount(() => null);
-  const shakes = () => props.trial.oscillations ?? 0;
+  const shakes = () => props.trial.oscillations;
   const steps = () => end.count() - start.count();
   const entered = () => isCount(start.count()) && isCount(end.count());
   const error = () => {
@@ -308,7 +361,7 @@ function Reading(props: { trial: Trial }) {
       </p>
       <p class="tune-error" id="tune-count-error" role="alert">{error()}</p>
       <p class="tune-text">
-        Did a battle interrupt the run? Then the count is too low, so discard it.
+        Did a battle start during the run without a pause? Then the count is too low, so discard it.
       </p>
       <div class="btn-row">
         <button class="btn-primary" type="submit" disabled={!valid()}>Save</button>

@@ -44,11 +44,11 @@ A trial stays within 1 Hz and a factor of 1.5 in amplitude of a setting that has
 
 `smart-tune.ts` holds one state machine, so closing the browser does not strand a trial.
 
-`off → ready → preparing → shaking → reading → ready`
+`off → ready → preparing → shaking → reading → ready`, with `shaking → pausing → paused → preparing` for a pause
 
 - `ready`: a proposal is on display, or no further trial is worth it.
 - `preparing`: the server sent `stop` and the trial settings. It waits for an idle status that echoes those settings, and takes `stepCount` from that status.
-- `shaking`: the firmware runs one 60 second cycle. The first status after shaking ends gives the oscillation count, and the server sends `stop`. Trials use a 30 second rest so the firmware cannot start a second cycle first.
+- `shaking`: the firmware runs one cycle of 60 seconds, or of the seconds that a paused trial has left. The first status after shaking ends gives the oscillation count, and the server sends `stop`. Trials use a 30 second rest so the firmware cannot start a second cycle first.
 - `reading`: the server waits for the Digivice's step count and subtracts the one from before the trial. It fills in the last count as the start of the next trial, and marks it as outdated once the shaker has moved.
 
 ### 5. Trial settings are never saved
@@ -61,7 +61,7 @@ The server now notices a silent reset during a normal shake too, so auto-resume 
 
 ### 6. Other controls during a trial
 
-`stop`, `tune`, and `resetCount` end the trial and then do their normal job. `start`, `config`, and tune angles are refused with an error, because they would change what is being measured.
+`stop` and `resetCount` pause the trial, `tune` ends it, and all three then do their normal job. `start` resumes a paused trial, so the overlay's button works after a battle. `start`, `config`, and tune angles are refused with an error, because they would change what is being measured.
 
 ### 7. One unit for every rate
 
@@ -69,6 +69,7 @@ Every rate on the dashboard is steps per minute including rest. The efficiency t
 
 ## Risks
 
-- **An encounter can interrupt a trial.** The Digivice may stop counting during a battle. The panel asks the user to discard such a trial.
+- **An encounter can interrupt a trial.** The Digivice stops counting during a battle, so shakes after it began would lower the measured ratio. When the overlay reports a battle, the server drops the 1.75 seconds of the melody and everything after it. After a pause by hand, each second of delay lowers the result by about 2%.
+- **Handling the Digivice during a pause adds steps.** Nothing can tell them from shaken ones. The panel asks the user to move it gently.
 - **Old calibrations may not match the current cradle.** The user can delete them in the calibration panel.
 - **The best setting may sit at the 8 Hz limit.** The limit comes from the dashboard's slider. Going beyond it is a separate decision about the hardware.

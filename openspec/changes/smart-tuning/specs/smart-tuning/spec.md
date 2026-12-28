@@ -28,7 +28,7 @@ A proposed setting SHALL stay within 1 Hz and a factor of 1.5 in amplitude of a 
 - **THEN** the shaker SHALL stop and the same exclusion SHALL apply
 
 ### Requirement: Running a trial
-A trial SHALL start only after the user enters the Digivice's total step count. It SHALL be one uninterrupted 60 second shake. The system SHALL stop the shaker after it, restore the saved settings, and ask for the total step count again.
+A trial SHALL start only after the user enters the Digivice's total step count. It SHALL be 60 seconds of shaking, in one shake unless it is paused. The system SHALL stop the shaker after it, restore the saved settings, and ask for the total step count again.
 
 #### Scenario: Submitting a reading
 - **WHEN** the user submits a total that is 0 to the oscillation count higher than the total before the trial
@@ -42,8 +42,21 @@ A trial SHALL start only after the user enters the Digivice's total step count. 
 - **WHEN** the user has entered a total before
 - **THEN** the system SHALL fill in the last one as the start of the next trial, let the user change it, and ask for an update if the shaker has moved since
 
-#### Scenario: Stop during a trial
-- **WHEN** any client sends `stop` or `resetCount` during a trial
+#### Scenario: Pause
+- **WHEN** any client sends `stop`, `resetCount`, or `battle` while a trial shakes
+- **THEN** the shaker SHALL stop, the trial SHALL keep the shakes made so far, and the command SHALL still take effect
+
+#### Scenario: Battle heard by the overlay
+- **WHEN** a client reports a battle while a trial shakes or pauses
+- **THEN** the trial SHALL not count the shakes since the battle began
+
+#### Scenario: Paused trial
+- **WHEN** a trial is paused
+- **THEN** the user SHALL be able to resume it for the rest of the 60 seconds, to discard it, and to end it early once it has 20 seconds of shaking
+- **AND** `start` from any client SHALL resume it
+
+#### Scenario: Tuning by hand during a trial
+- **WHEN** any client sends the `tune` command during a trial
 - **THEN** the trial SHALL end without a stored calibration, and the command SHALL still take effect
 
 #### Scenario: Controls during a trial

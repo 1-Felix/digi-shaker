@@ -73,19 +73,19 @@ describe("a tuning session", () => {
     expect(world.moving).toBe(false);
 
     report("idle", 1000);
-    expect(tune.view()).toMatchObject({ phase: "shaking", trial: { startSteps: 1000, oscillations: null } });
+    expect(tune.view()).toMatchObject({ phase: "shaking", trial: { startSteps: 1000, oscillations: 0 } });
     expect(world.moving).toBe(true);
 
     report("idle", 1000);
     report("shaking", 1003);
     jest.advanceTimersByTime(60_000);
     report("resting", 1359);
-    expect(tune.view()).toMatchObject({ phase: "reading", trial: { startSteps: 1000, oscillations: 359 } });
+    expect(tune.view()).toMatchObject({ phase: "reading", trial: { startSteps: null, oscillations: 359 } });
     expect(world).toMatchObject({ moving: false, applied: saved, saved, calibrations: [] });
 
     expect(tune.submit(DIGIVICE, DIGIVICE + 108)).toBeNull();
     expect(world.calibrations).toEqual([
-      { oscillations: 359, steps: 108, center: 60, amplitude: 10, frequency: 6, seconds: 60 },
+      { oscillations: 359, steps: 108, center: 60, amplitude: 10, frequency: 6, seconds: 59.8 },
     ]);
     const { next } = tune.view();
     expect(next).not.toMatchObject({ amplitude: 10, frequency: 6 });
@@ -362,6 +362,160 @@ describe("leaving a trial early", () => {
     w.tune.runTrial(DIGIVICE);
     expect(w.tune.view().notice).toBeNull();
   });
+});
+
+describe("pausing a trial", () => {
+  type World = ReturnType<typeof setup>;
+
+  /** Pauses 120 shakes (20 seconds) into a trial at 6 Hz, by the given means. */
+  function paused(pause: (w: World) => void = (w) => w.tune.pause()) {
+    const w = setup();
+    w.tune.start();
+    w.tune.runTrial(DIGIVICE);
+    w.report("idle", 1000);
+    w.report("shaking", 1118);
+    pause(w);
+    expect(w.world.moving).toBe(false);
+    expect(w.tune.view().phase).toBe("pausing");
+    w.report("shaking", 1119);
+    w.report("idle", 1120);
+    return w;
+  }
+
+  test("measures only the rest after resuming and adds both parts", () => {
+    const { world, tune, report } = paused();
+    expect(tune.view()).toMatchObject({
+      phase: "paused", trial: { oscillations: 120, expectedOscillations: TRIAL_SHAKES, usable: true },
+    });
+    expect(tune.trialRunning).toBe(true);
+    expect(world).toMatchObject({ saved, calibrations: [], trialEnded: false });
+
+    tune.resume();
+    expect(world.applied).toEqual({ center: 60, amplitude: 10, frequency: 6, shakeDuration: 40, restDuration: 30 });
+    report("idle", 1120);
+    expect(world.moving).toBe(true);
+    report("shaking", 1200);
+    report("resting", 1360);
+    expect(tune.view()).toMatchObject({ phase: "reading", trial: { oscillations: TRIAL_SHAKES } });
+    expect(world).toMatchObject({ moving: false, applied: saved, trialEnded: true });
+
+    expect(tune.submit(DIGIVICE, DIGIVICE + 180)).toBeNull();
+    expect(world.calibrations).toMatchObject([{ oscillations: TRIAL_SHAKES, steps: 180, seconds: 60 }]);
+  });
+
+  test("survives a reset of the shaker's count, before and after it stands still", () => {
+    const { tune, report } = setup();
+    tune.start();
+    tune.runTrial(DIGIVICE);
+    report("idle", 1000);
+    report("shaking", 1118);
+    tune.pause();
+    report("idle", 0);
+    expect(tune.view().trial?.oscillations).toBe(118);
+
+    report("idle", 0);
+    tune.resume();
+    report("idle", 0);
+    report("shaking", 100);
+    report("resting", 240);
+    expect(tune.view()).toMatchObject({ phase: "reading", trial: { oscillations: 358 } });
+  });
+
+  test("can happen more than once", () => {
+    const { tune, report } = paused();
+    tune.resume();
+    report("idle", 1120);
+    report("shaking", 1180);
+    tune.pause();
+    report("idle", 1180);
+    expect(tune.view()).toMatchObject({ phase: "paused", trial: { oscillations: 180 } });
+  });
+
+  test("leaves out the shakes since the battle began, however late the shaker stops", () => {
+    const { tune, report } = setup();
+    tune.start();
+    tune.runTrial(DIGIVICE);
+    report("idle", 1000);
+    report("shaking", 1200);
+    tune.battleHeard();
+    tune.pause();
+    report("shaking", 1225);
+    report("idle", 1230);
+    // The melody takes 1.75 seconds, about 11 shakes at 6 Hz
+    expect(tune.view()).toMatchObject({
+      phase: "paused", trial: { oscillations: 189 }, notice: expect.stringContaining("battle"),
+    });
+  });
+
+  test("leaves them out too when the user was faster than the overlay", () => {
+    const { tune } = paused((w) => { w.tune.pause(); w.tune.battleHeard(); });
+    expect(tune.view().trial?.oscillations).toBe(107);
+  });
+
+  test("asks for the reading when the trial was almost over", () => {
+    const { world, tune, report } = setup();
+    tune.start();
+    tune.runTrial(DIGIVICE);
+    report("idle", 1000);
+    report("shaking", 1340);
+    tune.pause();
+    report("idle", 1342);
+    expect(tune.view()).toMatchObject({ phase: "reading", trial: { oscillations: 342 } });
+    expect(world.trialEnded).toBe(true);
+  });
+
+  test("allows ending early only with enough shakes", () => {
+    const { world, tune } = paused();
+    tune.finishEarly();
+    expect(tune.view().phase).toBe("reading");
+    expect(world).toMatchObject({ applied: saved, trialEnded: true });
+    tune.submit(DIGIVICE, DIGIVICE + 60);
+    expect(world.calibrations).toMatchObject([{ oscillations: 120, steps: 60, seconds: 20 }]);
+
+    const short = setup();
+    short.tune.start();
+    short.tune.runTrial(DIGIVICE);
+    short.report("idle", 1000);
+    short.report("shaking", 1050);
+    short.tune.pause();
+    short.report("idle", 1050);
+    short.tune.finishEarly();
+    expect(short.tune.view()).toMatchObject({ phase: "paused", trial: { usable: false } });
+  });
+
+  test("keeps the first part when the shaker does not start again", () => {
+    const { world, tune, report } = paused();
+    tune.resume();
+    jest.advanceTimersByTime(10_000);
+    expect(tune.view()).toMatchObject({ phase: "paused", trial: { oscillations: 120 }, notice: expect.any(String) });
+    tune.resume();
+    tune.pause();
+    expect(tune.view()).toMatchObject({ phase: "paused", trial: { oscillations: 120 }, notice: null });
+    tune.resume();
+    report("idle", 1120);
+    expect(world.moving).toBe(true);
+  });
+
+  test("before the first shake drops the trial", () => {
+    const { world, tune } = setup();
+    tune.start();
+    tune.runTrial(DIGIVICE);
+    tune.pause();
+    expect(tune.view()).toMatchObject({ phase: "ready", notice: expect.any(String) });
+    expect(world.trialEnded).toBe(true);
+  });
+
+  for (const [name, act] of Object.entries({
+    "discarding": (w: World) => w.tune.discard(),
+    "another command": (w: World) => w.tune.abortTrial(),
+  })) {
+    test(`ends without a calibration by ${name}`, () => {
+      const w = paused();
+      act(w);
+      expect(w.tune.view()).toMatchObject({ phase: "ready", trial: null });
+      expect(w.world).toMatchObject({ saved, applied: saved, moving: false, trialEnded: true, calibrations: [] });
+    });
+  }
 });
 
 describe("a trial that is too violent", () => {
