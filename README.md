@@ -80,7 +80,7 @@ To let it notice battles by itself, right-click its tray icon and turn on **List
 
 The tray setting **Play a sound when a battle starts** is off at first. Put the microphone close to the shaker. The sound is analyzed on the PC and neither stored nor sent.
 
-To hide the overlay, change the address, or quit, right-click its tray icon too.
+To hide the overlay, change the address, see the installed version, or quit, right-click its tray icon too.
 
 When a new release is out, a green button appears next to the count. Click it to update. Every change to `overlay/` on `main` becomes a release. Raise the minor version in `overlay/src-tauri/Cargo.toml` for a new feature. The release workflow sets the last number.
 
