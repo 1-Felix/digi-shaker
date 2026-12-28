@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  availableCommand,
+  availableCommands,
   initialOverlay,
   normalizeAddress,
   parseMessage,
@@ -115,6 +115,9 @@ describe("count", () => {
   });
 });
 
+const availableCommand = (overlay: Overlay) =>
+  availableCommands(overlay).find((command) => command !== "resetCount") ?? null;
+
 describe("button", () => {
   const send = (overlay: Overlay, at: number) =>
     run(overlay, { type: "commandSent", command: availableCommand(overlay)!, at });
@@ -179,6 +182,39 @@ describe("button", () => {
     const failed = run(send(live("idle"), 100), received({ type: "error", message: "ESP32 not connected" }, 200));
     expect(availableCommand(failed)).toBe("start");
     expect(failed).toMatchObject({ request: { phase: "failed", reason: "ESP32 not connected" } });
+  });
+});
+
+describe("monster encountered", () => {
+  const steps = (calibratedStepCount: number) => ({ calibratedStepCount });
+  const reset = (overlay: Overlay, at: number) => run(overlay, { type: "commandSent", command: "resetCount", at });
+
+  test("is offered whether or not the shaker runs, but only when there is a count to reset", () => {
+    expect(availableCommands(live("idle"))).toContain("resetCount");
+    expect(availableCommands(live("shaking"))).toContain("resetCount");
+    expect(availableCommands(run(live("idle"), status("idle", 1, steps(0))))).toEqual(["start"]);
+    expect(availableCommands(run(live("idle"), { type: "tick", at: 3000 }))).toEqual([]);
+  });
+
+  test("waits for the count to drop, then the shaker can start again", () => {
+    const sent = run(reset(live("idle"), 100), status("idle", 500));
+    expect(sent).toMatchObject({ request: { phase: "pending" } });
+    expect(availableCommands(sent)).not.toContain("resetCount");
+    const done = run(sent, status("idle", 1000, steps(0)));
+    expect(done).toMatchObject({ count: { steps: 0 }, request: null });
+    expect(availableCommands(done)).toEqual(["start"]);
+  });
+
+  test("never holds up a stop", () => {
+    const sent = reset(live("shaking"), 100);
+    expect(availableCommands(sent)).toEqual(["stop"]);
+    expect(run(sent, { type: "commandSent", command: "stop", at: 200 })).toMatchObject({ request: { command: "stop" } });
+  });
+
+  test("says so when the count does not drop", () => {
+    const sent = run(reset(live("shaking"), 100), status("shaking", 3000, steps(92)), { type: "tick", at: 3100 });
+    expect(sent).toMatchObject({ request: { phase: "failed", reason: "Shaker did not respond" } });
+    expect(availableCommands(sent)).toContain("resetCount");
   });
 });
 

@@ -1,5 +1,6 @@
 export type ShakerState = "idle" | "shaking" | "resting" | "tuning";
-export type Command = "start" | "stop";
+export type ToggleCommand = "start" | "stop";
+export type Command = ToggleCommand | "resetCount";
 
 export interface Count {
   steps: number;
@@ -41,7 +42,7 @@ const SILENCE_MS = 3000;
 const RESPONSE_MS = 3000;
 const FAILURE_SHOWN_MS = 5000;
 
-const COMMANDS: Record<ShakerState, Command> = {
+const COMMANDS: Record<ShakerState, ToggleCommand> = {
   idle: "start",
   shaking: "stop",
   resting: "stop",
@@ -70,16 +71,21 @@ export function reduce(overlay: Overlay, event: OverlayEvent): Overlay {
     case "received":
       return receive(overlay, event.message, event.at);
     case "commandSent":
-      if (overlay.view !== "live" || availableCommand(overlay) !== event.command) return overlay;
+      if (overlay.view !== "live" || !availableCommands(overlay).includes(event.command)) return overlay;
       return { ...overlay, request: { phase: "pending", command: event.command, sentAt: event.at } };
     case "tick":
       return tick(overlay, event.at);
   }
 }
 
-export function availableCommand(overlay: Overlay): Command | null {
-  if (overlay.view !== "live" || overlay.request?.phase === "pending") return null;
-  return COMMANDS[overlay.state];
+export function availableCommands(overlay: Overlay): Command[] {
+  if (overlay.view !== "live") return [];
+  const pending = overlay.request?.phase === "pending" ? overlay.request.command : null;
+  const commands: Command[] = [];
+  // A reset on its way must never hold up a stop.
+  if (pending === null || pending === "resetCount") commands.push(COMMANDS[overlay.state]);
+  if (pending === null && overlay.count.steps > 0) commands.push("resetCount");
+  return commands;
 }
 
 export function retryDelay(retries: number): number {
@@ -139,7 +145,10 @@ function receive(overlay: LinkedOverlay, message: ServerMessage, at: number): Ov
       return message.shakerConnected ? overlay : offline(overlay);
     case "status": {
       const { state, count } = message;
-      const settled = request?.command !== COMMANDS[state];
+      const settled =
+        request?.command === "resetCount"
+          ? overlay.count !== null && count.steps < overlay.count.steps
+          : request?.command !== COMMANDS[state];
       return { view: "live", link: overlay.link, count, state, statusAt: at, request: settled ? null : request };
     }
     case "error":

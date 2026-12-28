@@ -12,7 +12,7 @@
     "windows": [
       {
         "title": "Digi-Shaker Overlay",
-        "width": 200,
+        "width": 240,
         "height": 64,
         "center": true,
         "visible": false,
