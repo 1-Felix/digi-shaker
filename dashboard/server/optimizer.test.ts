@@ -15,13 +15,13 @@ const shaker = (s: Setting) => {
   return Math.max(0.9 - sizePenalty - 0.05 * s.frequency, 0.02);
 };
 
-/** Runs trials until the optimizer proposes no more of them. */
+/** Runs trials until the optimizer calls no further one worthwhile. */
 function tune(ratio: (s: Setting) => number, tuneLimits = limits) {
   const observations: Observation[] = [];
   const proposals: Setting[] = [];
   for (;;) {
-    const { best, next } = recommend(observations, current, tuneLimits);
-    if (!next) return { best, proposals, observations };
+    const { best, next, worthwhile } = recommend(observations, current, tuneLimits);
+    if (!next || !worthwhile) return { best, proposals, observations };
     if (proposals.length === 20) throw new Error("tuning did not stop");
     proposals.push(next);
     observations.push(observed(next.amplitude, next.frequency, ratio(next)));
@@ -75,9 +75,9 @@ describe("recommend", () => {
   });
 
   test("proposes nothing when the only known setting is unstable", () => {
-    const { best, next } = recommend([], current, { maxAmplitude: 60, unstable: [current] });
-    expect(best).toBeNull();
-    expect(next).toBeNull();
+    const unstable = [current];
+    expect(recommend([], current, { maxAmplitude: 60, unstable }))
+      .toEqual({ best: null, next: null, worthwhile: false });
   });
 
   test("prefers the gentler of two settings that register about the same", () => {
@@ -102,5 +102,17 @@ describe("recommend", () => {
     expect(proposals.length).toBeLessThanOrEqual(12);
     // The best setting of this shaker is 20 degrees at 8 Hz, 240 steps/min
     expect(rate(best!)).toBeGreaterThan(0.95 * 240);
+  });
+
+  test("still proposes a setting inside the limits after it has stopped", () => {
+    const unstable = [{ amplitude: 30, frequency: 7 }];
+    const { observations } = tune(shaker, { maxAmplitude: 25, unstable });
+    for (let i = 0; i < 10; i++) {
+      const { next } = recommend(observations, current, { maxAmplitude: 25, unstable });
+      expect(next!.amplitude).toBeLessThanOrEqual(25);
+      expect(observations.some((o) =>
+        Math.abs(o.frequency - next!.frequency) <= 1 && next!.amplitude <= o.amplitude * 1.5)).toBe(true);
+      observations.push(observed(next!.amplitude, next!.frequency, shaker(next!)));
+    }
   });
 });

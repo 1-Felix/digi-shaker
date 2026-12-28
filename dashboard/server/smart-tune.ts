@@ -37,6 +37,10 @@ export interface SmartTuneView {
   current: Estimate | null;
   best: Estimate | null;
   next: Estimate | null;
+  /** Whether `next` is likely enough to beat `best`. The user can run it either way. */
+  worthwhile: boolean;
+  /** The best setting, when the servo's range allows measuring it again. */
+  repeat: Estimate | null;
   trial: {
     amplitude: number;
     frequency: number;
@@ -108,12 +112,14 @@ export class SmartTune {
     const withRest = (e: Estimate | null) => e && {
       ...e, stepsPerMin: e.stepsPerMin * dutyCycle, uncertainty: e.uncertainty * dutyCycle,
     };
-    const { best, next } = this.recommendation();
+    const { best, next, worthwhile, repeat } = this.recommendation();
     return {
       phase: state.phase,
       current: withRest(estimate(this.store.getObservations(config.center), config)),
       best: withRest(best),
       next: withRest(next),
+      worthwhile,
+      repeat: withRest(repeat),
       trial: "params" in state ? {
         amplitude: state.params.amplitude,
         frequency: state.params.frequency,
@@ -132,17 +138,20 @@ export class SmartTune {
     if (this.state.phase === "off") this.enter({ phase: "ready" });
   }
 
-  /** Takes the Digivice's step count before the trial. Returns the reason when it cannot start. */
-  runTrial(digiviceStart: number): string | null {
+  /**
+   * Measures the proposed setting, or the best one again. Takes the Digivice's step
+   * count before the trial. Returns the reason when it cannot start.
+   */
+  runTrial(digiviceStart: number, which: "next" | "repeat" = "next"): string | null {
     if (this.state.phase !== "ready") return "Smart tuning is not ready for a trial";
-    const { next } = this.recommendation();
-    if (!next) return "No setting is left to try";
+    const setting = this.recommendation()[which];
+    if (!setting) return "No setting is left to try";
     if (!isStepCount(digiviceStart)) return "Enter the Digivice's step count first";
     this.digiviceCount = { steps: digiviceStart, outdated: false };
     const params: ShakeParams = {
       center: this.store.getConfig().center,
-      amplitude: next.amplitude,
-      frequency: next.frequency,
+      amplitude: setting.amplitude,
+      frequency: setting.frequency,
       shakeDuration: TRIAL_SHAKE_S,
       restDuration: TRIAL_REST_S,
     };
@@ -269,12 +278,14 @@ export class SmartTune {
     this.end();
   }
 
-  private recommendation(): Recommendation {
+  private recommendation(): Recommendation & { repeat: Estimate | null } {
     const config = this.store.getConfig();
-    return recommend(this.store.getObservations(config.center), config, {
-      maxAmplitude: Math.min(config.center, 180 - config.center),
-      unstable: this.unstable,
+    const maxAmplitude = Math.min(config.center, 180 - config.center);
+    const recommendation = recommend(this.store.getObservations(config.center), config, {
+      maxAmplitude, unstable: this.unstable,
     });
+    const { best } = recommendation;
+    return { ...recommendation, repeat: best && best.amplitude <= maxAmplitude ? best : null };
   }
 
   private completeTrial(

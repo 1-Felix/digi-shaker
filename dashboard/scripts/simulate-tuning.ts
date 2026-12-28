@@ -85,7 +85,10 @@ function neighbours(s: Setting): Setting[] {
 }
 
 const strategies: Record<string, Strategy> = {
-  "smart tuning": (seen, start) => recommend(seen, start, limits).next,
+  "smart tuning": (seen, start) => {
+    const { next, worthwhile } = recommend(seen, start, limits);
+    return worthwhile ? next : null;
+  },
   "hill climb": (seen, start) =>
     seen.length === 0 ? start : neighbours(top(seen)).find((n) => !measured(seen, n)) ?? null,
   "random grid": (seen, start) =>

@@ -9,7 +9,8 @@ The system SHALL propose the amplitude and frequency with the highest expected i
 
 #### Scenario: No further gain expected
 - **WHEN** no allowed setting is expected to gain at least 3%
-- **THEN** the system SHALL propose no trial and SHALL offer the best measured setting
+- **THEN** the system SHALL say that another trial is unlikely to help and SHALL offer the best measured setting
+- **AND** the user SHALL still be able to measure the most promising setting within the safety limits, or the best one again
 
 #### Scenario: Near tie
 - **WHEN** several measured settings are within 3% of the highest rate
