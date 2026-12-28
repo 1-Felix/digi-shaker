@@ -76,7 +76,11 @@ A small transparent window for Windows that stays on top of other windows. It sh
 2. Enter the dashboard address, for example `192.168.0.10:3982`, and press Enter.
 3. Drag the overlay to the corner you want. It opens there next time.
 
-To hide it, change the address, or quit, right-click its tray icon.
+To let it notice battles by itself, right-click its tray icon and turn on **Listen for battles**. While the shaker runs, the overlay then listens through the PC's default microphone. When it hears the D3's battle melody, it stops the shaker. The overlay turns amber and the dashboard shows an amber banner. After a countdown of 5 seconds, the encounter is saved and the count resets by itself. Click the countdown to keep the count, then use the **!** button as usual. The amber stays until you start the shaker again.
+
+The tray setting **Play a sound when a battle starts** is off at first. Put the microphone close to the shaker. The sound is analyzed on the PC and neither stored nor sent.
+
+To hide the overlay, change the address, or quit, right-click its tray icon too.
 
 ## WebSocket Protocol
 

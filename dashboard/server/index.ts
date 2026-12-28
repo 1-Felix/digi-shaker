@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { Esp32Client } from "./esp32-client";
+import { BattleWatch } from "./battle";
 import { getEncounterInfo } from "./encounter";
 import { SmartTune } from "./smart-tune";
 import {
@@ -36,6 +37,8 @@ interface CalibrationState {
 
 const calibrationTracking = new Map<ServerWebSocket<unknown>, CalibrationState>();
 
+const battle = new BattleWatch();
+
 // Relay ESP32 status to all browser clients with encounter enrichment
 esp32.onStatus((status) => {
   // Update shaking duration for active calibration runs
@@ -58,15 +61,22 @@ esp32.onStatus((status) => {
     status.params.center, status.params.amplitude, status.params.frequency,
   );
   const calibratedStepCount = Math.round(status.stepCount * calibration.ratio);
+  if (battle.onStatus(status, Date.now())) saveBattle(calibratedStepCount);
   broadcast({
     ...status,
     encounter: getEncounterInfo(calibratedStepCount),
     calibrationRatio: calibration.ratio,
     calibrationSource: calibration.source,
     calibratedStepCount,
+    battle: battle.view(Date.now()),
     esp32Connected: esp32.isConnected,
   });
 });
+
+function saveBattle(steps: number) {
+  esp32.sendResetCount();
+  battle.saved(steps);
+}
 
 function connectionMessage() {
   return { type: "connection", esp32Connected: esp32.isConnected };
@@ -205,9 +215,18 @@ const server = Bun.serve({
             }
             if (data.action === "resetCount") {
               esp32.sendResetCount();
+              battle.clear();
             } else {
+              // Starting again before the countdown ends must not carry the old count over.
+              if (data.action === "start" && battle.isCounting) esp32.sendResetCount();
               esp32.sendCommand(data.action);
             }
+            break;
+          case "battle":
+            battle.heard(Date.now());
+            break;
+          case "keepCount":
+            battle.keepCount();
             break;
           case "config":
             if (smartTune.trialRunning) {
