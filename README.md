@@ -68,6 +68,16 @@ Open http://localhost:5173 — the dashboard auto-discovers the device via mDNS 
 
 Set shake frequency, amplitude, and duration from the dashboard. The device will shake in cycles with rest periods.
 
+### 4. Add the desktop overlay (optional)
+
+A small transparent window for Windows that stays on top of other windows. It shows the estimated shake count, a button to start or stop the shaker, and a **!** button that marks a monster encounter and resets the count. It connects to the dashboard server, so the server must be running.
+
+1. On Windows with [Rust](https://rustup.rs) and [Bun](https://bun.sh), run `bun install` and `bun run tauri build` in `overlay/`. Then run the installer from `overlay/src-tauri/target/release/bundle/nsis/`.
+2. Enter the dashboard address, for example `192.168.0.10:3982`, and press Enter.
+3. Drag the overlay to the corner you want. It opens there next time.
+
+To hide it, change the address, or quit, right-click its tray icon.
+
 ## WebSocket Protocol
 
 The dashboard communicates with the device over WebSocket on port 81.
@@ -127,7 +137,15 @@ pio monitor
 # Dashboard
 cd dashboard/ui
 bun dev
+
+# Desktop overlay, with a simulated shaker on port 8181
+cd overlay
+bun install
+bun scripts/fake-esp32.ts
+bun run tauri dev
 ```
+
+To use the simulated shaker, start the dashboard server with `ESP32_HOST=localhost ESP32_PORT=8181`.
 
 ## License
 

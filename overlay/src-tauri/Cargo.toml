@@ -1,0 +1,13 @@
+[package]
+name = "digi-shaker-overlay"
+version = "1.1.0"
+edition = "2024"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-websocket = { version = "2.5", default-features = false, features = ["rustls-tls-native-roots"] }
+tauri-plugin-window-state = "2.5"
