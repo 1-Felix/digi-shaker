@@ -1,6 +1,7 @@
 import { createSignal, Show, createEffect } from "solid-js";
 import {
   status, savedConfig, trialRunning, sendCommand, sendConfig, sendTuneAngle,
+  type ShakeParams,
 } from "../lib/ws";
 
 export default function TuningPanel() {
@@ -18,9 +19,7 @@ export default function TuningPanel() {
 
   let configTimeout: ReturnType<typeof setTimeout> | undefined;
 
-  createEffect(() => {
-    const p = savedConfig();
-    if (!p) return;
+  function show(p: ShakeParams) {
     // A slider edit that was not sent yet would overwrite these settings
     clearTimeout(configTimeout);
     setCenter(p.center);
@@ -28,6 +27,18 @@ export default function TuningPanel() {
     setFreq(p.frequency);
     setShakeDur(p.shakeDuration);
     setRestDur(p.restDuration);
+  }
+
+  // The server sends the saved settings again when the trial ends
+  createEffect(() => {
+    const params = s()?.params;
+    if (trialRunning() && params) show(params);
+  });
+
+  createEffect(() => {
+    const p = savedConfig();
+    if (!p) return;
+    show(p);
     if (!initialized()) {
       setTuneAngle(p.center);
       setInitialized(true);
@@ -118,7 +129,9 @@ export default function TuningPanel() {
       <div class="live-angle-label" style="text-align: center; margin-bottom: 1rem">Current angle</div>
 
       <Show when={trialRunning()}>
-        <p class="tune-text">Locked while a smart tuning trial runs.</p>
+        <p class="tune-text">
+          These are the settings of the running trial. Your own come back when it ends.
+        </p>
       </Show>
 
       <fieldset class="tuning-controls" disabled={trialRunning()}>

@@ -45,6 +45,10 @@ A trial SHALL start only after the user enters the Digivice's total step count. 
 - **WHEN** any client sends `stop` or `resetCount` during a trial
 - **THEN** the trial SHALL end without a stored calibration, and the command SHALL still take effect
 
+#### Scenario: Controls during a trial
+- **WHEN** a trial runs
+- **THEN** the tuning controls SHALL be locked and show the settings the shaker reports, and SHALL show the saved settings again when the trial ends
+
 #### Scenario: Settings change during a trial
 - **WHEN** any client sends `config` during a trial
 - **THEN** the system SHALL refuse it with an error

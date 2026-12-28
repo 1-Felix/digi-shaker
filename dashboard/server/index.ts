@@ -88,10 +88,16 @@ esp32.onConnectionChange(() => broadcast(connectionMessage()));
 const savedConfig = () => getLastConfig()!;
 
 // --- Smart tuning ---
+let trialWasRunning = false;
 const smartTune = new SmartTune(
   esp32,
   { getConfig: savedConfig, getObservations, insertCalibration },
-  () => broadcast(smartTuneMessage()),
+  () => {
+    broadcast(smartTuneMessage());
+    // The sliders showed the trial settings
+    if (trialWasRunning && !smartTune.trialRunning) broadcast(savedConfigMessage());
+    trialWasRunning = smartTune.trialRunning;
+  },
 );
 let lastState: string | null = null;
 esp32.onStatus((status) => {
@@ -105,7 +111,7 @@ function smartTuneMessage() {
   return { type: "smartTune", recent: getRecentAverage(), ...smartTune.view() };
 }
 
-/** The sliders follow this message. A status can carry trial settings. */
+/** The sliders follow this message, except during a trial, when they follow the status. */
 function savedConfigMessage() {
   return { type: "savedConfig", params: savedConfig() };
 }
