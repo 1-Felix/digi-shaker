@@ -2,7 +2,7 @@ import { createSignal, Show, For } from "solid-js";
 import {
   status, calibrationData, sendCommand, trackedShakingDuration,
   submitCalibration, deleteCalibrationSample, requestCalibration,
-  startCalibrationTracking, stopCalibrationTracking,
+  startCalibrationTracking, stopCalibrationTracking, trialRunning,
 } from "../lib/ws";
 
 export default function CalibrationPanel() {
@@ -78,7 +78,7 @@ export default function CalibrationPanel() {
 
       {/* Calibration flow */}
       <Show when={!calibrating() && !showDone()}>
-        <button class="btn-primary" onClick={startCalibration} style="width: 100%">
+        <button class="btn-primary" onClick={startCalibration} disabled={trialRunning()} style="width: 100%">
           Start Calibration
         </button>
       </Show>
@@ -118,7 +118,7 @@ export default function CalibrationPanel() {
             <button
               class="btn-primary"
               onClick={handleSubmit}
-              disabled={!validInput()}
+              disabled={!validInput() || trialRunning()}
             >
               Submit
             </button>

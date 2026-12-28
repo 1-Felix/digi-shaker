@@ -66,12 +66,39 @@ export interface CalibrationData {
   history: ConfigEfficiency[];
 }
 
+export interface Setting {
+  amplitude: number;
+  frequency: number;
+}
+
+export interface Estimate extends Setting {
+  stepsPerMin: number;
+  uncertainty: number;
+}
+
+export interface SmartTuneState {
+  phase: "off" | "ready" | "preparing" | "shaking" | "reading";
+  recent: { shakesPerMin: number; stepsPerMin: number } | null;
+  current: Estimate | null;
+  best: Estimate | null;
+  next: Estimate | null;
+  trial: Setting & {
+    startSteps: number | null;
+    expectedOscillations: number;
+    oscillations: number | null;
+  } | null;
+  previous: Setting | null;
+  notice: string | null;
+}
+
 // --- Signals ---
 const [status, setStatus] = createSignal<ShakerStatus | null>(null);
 const [backendConnected, setBackendConnected] = createSignal(false);
 const [esp32Connected, setEsp32Connected] = createSignal(false);
 const [history, setHistory] = createSignal<DailyHistory[]>([]);
 const [calibrationData, setCalibrationData] = createSignal<CalibrationData | null>(null);
+const [savedConfig, setSavedConfig] = createSignal<ShakeParams | null>(null);
+const [smartTune, setSmartTune] = createSignal<SmartTuneState | null>(null);
 const [trackedShakingDuration, setTrackedShakingDuration] = createSignal<number | null>(null);
 
 export interface Toast {
@@ -126,6 +153,10 @@ function connect() {
         setCalibrationData(data);
       } else if (data.type === "calibrationStopped") {
         setTrackedShakingDuration(data.shakingDurationS);
+      } else if (data.type === "savedConfig") {
+        setSavedConfig(data.params);
+      } else if (data.type === "smartTune") {
+        setSmartTune(data);
       } else if (data.type === "error") {
         addToast(data.message, "error");
       }
@@ -211,7 +242,29 @@ export function deleteCalibrationSample(id: number) {
   }
 }
 
+type SmartTuneAction = "start" | "runTrial" | "tooRough" | "discard" | "finish" | "cancel" | "undo";
+
+export function sendSmartTune(action: SmartTuneAction) {
+  if (!send({ type: "smartTune", action })) return;
+  if (action === "finish") addToast("Best setting saved", "success");
+  if (action === "undo") addToast("Previous setting restored", "success");
+}
+
+export function submitTrialSteps(steps: number) {
+  if (send({ type: "smartTune", action: "submit", steps })) {
+    addToast("Step count saved", "success");
+  }
+}
+
+export function trialRunning() {
+  const phase = smartTune()?.phase;
+  return phase === "preparing" || phase === "shaking";
+}
+
 // Initialize on import
 connect();
 
-export { status, backendConnected, esp32Connected, history, toasts, calibrationData, trackedShakingDuration };
+export {
+  status, backendConnected, esp32Connected, history, toasts, calibrationData, trackedShakingDuration,
+  savedConfig, smartTune,
+};

@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, existsSync } from "fs";
+import type { Observation } from "./optimizer";
 
 const DATA_DIR = process.env.DATA_DIR ?? "data";
 
@@ -22,7 +23,8 @@ db.exec(`
     amplitude INTEGER,
     frequency REAL,
     shake_duration_s INTEGER,
-    rest_duration_s INTEGER
+    rest_duration_s INTEGER,
+    is_trial INTEGER NOT NULL DEFAULT 0
   )
 `);
 
@@ -63,6 +65,13 @@ db.exec(`
 // Migration: add shaking_duration_s to existing calibrations table
 try {
   db.exec(`ALTER TABLE calibrations ADD COLUMN shaking_duration_s REAL`);
+} catch {
+  // Column already exists
+}
+
+// Migration: add is_trial to existing sessions table
+try {
+  db.exec(`ALTER TABLE sessions ADD COLUMN is_trial INTEGER NOT NULL DEFAULT 0`);
 } catch {
   // Column already exists
 }
@@ -113,10 +122,10 @@ export function saveConfig(params: ShakeParams) {
   );
 }
 
-export function recordSessionStart(shakeCountStart: number, params: ShakeParams): number {
+export function recordSessionStart(shakeCountStart: number, params: ShakeParams, isTrial = false): number {
   const result = db.query(`
-    INSERT INTO sessions (shake_count_start, center_angle, amplitude, frequency, shake_duration_s, rest_duration_s)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO sessions (shake_count_start, center_angle, amplitude, frequency, shake_duration_s, rest_duration_s, is_trial)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(
     shakeCountStart,
     params.center,
@@ -124,6 +133,7 @@ export function recordSessionStart(shakeCountStart: number, params: ShakeParams)
     params.frequency,
     params.shakeDuration,
     params.restDuration,
+    isTrial ? 1 : 0,
   );
   return Number(result.lastInsertRowid);
 }
@@ -133,6 +143,14 @@ export function recordSessionEnd(sessionId: number, shakeCountEnd: number, durat
     UPDATE sessions SET ended_at = datetime('now'), shake_count_end = ?, duration_s = ?
     WHERE id = ?
   `).run(shakeCountEnd, durationS, sessionId);
+}
+
+/** Closes the trial session that a server restart left open. Returns whether there was one. */
+export function closeInterruptedTrial(): boolean {
+  return db.query(`
+    UPDATE sessions SET ended_at = datetime('now'), shake_count_end = shake_count_start, duration_s = 0
+    WHERE is_trial = 1 AND ended_at IS NULL
+  `).run().changes > 0;
 }
 
 export function recordEncounter(shakeCount: number) {
@@ -257,6 +275,42 @@ export function getCalibrationRatio(centerAngle: number, amplitude: number, freq
   return { ratio: 1.0, source: "none", sampleCount: 0 };
 }
 
+export function getObservations(centerAngle: number): Observation[] {
+  return db.query(`
+    SELECT amplitude, frequency, oscillation_count as oscillations, actual_steps as steps
+    FROM calibrations WHERE center_angle = ? ORDER BY id
+  `).all(centerAngle) as Observation[];
+}
+
+export interface RecentAverage {
+  shakesPerMin: number;
+  stepsPerMin: number;
+}
+
+/** Average over the time the shaker ran, rest included. Steps are estimated from calibrations. */
+export function getRecentAverage(days = 7): RecentAverage | null {
+  const settings = db.query(`
+    SELECT center_angle as center, amplitude, frequency,
+      SUM(shake_count_end - shake_count_start) as shakes,
+      SUM(duration_s * (shake_duration_s + rest_duration_s) / 60.0 / shake_duration_s) as minutes
+    FROM sessions
+    WHERE is_trial = 0 AND duration_s > 0 AND shake_count_end > shake_count_start
+      AND started_at >= datetime('now', ? || ' days')
+    GROUP BY center_angle, amplitude, frequency
+  `).all(`-${days}`) as Array<{
+    center: number; amplitude: number; frequency: number; shakes: number; minutes: number;
+  }>;
+  if (settings.length === 0) return null;
+
+  let shakes = 0, steps = 0, minutes = 0;
+  for (const s of settings) {
+    shakes += s.shakes;
+    steps += s.shakes * getCalibrationRatio(s.center, s.amplitude, s.frequency).ratio;
+    minutes += s.minutes;
+  }
+  return { shakesPerMin: shakes / minutes, stepsPerMin: steps / minutes };
+}
+
 export function getCalibrationHistory(): ConfigEfficiency[] {
   const rows = db.query(`
     SELECT id, created_at, oscillation_count, actual_steps, ratio, center_angle, amplitude, frequency, shaking_duration_s
@@ -267,7 +321,7 @@ export function getCalibrationHistory(): ConfigEfficiency[] {
     shaking_duration_s: number | null;
   }>;
 
-  // Get current config for computed throughput fallback
+  // Throughput counts rest time, so it depends on the current config
   const currentConfig = getLastConfig();
   const shakeDuration = currentConfig?.shakeDuration ?? 30;
   const restDuration = currentConfig?.restDuration ?? 5;
@@ -313,10 +367,9 @@ export function getCalibrationHistory(): ConfigEfficiency[] {
     if (measuredSamples.length > 0) {
       const totalSteps = measuredSamples.reduce((sum, s) => sum + s.actualSteps, 0);
       const totalDurationS = measuredSamples.reduce((sum, s) => sum + (s.shakingDurationS ?? 0), 0);
-      config.throughput = totalSteps / (totalDurationS / 60);
+      config.throughput = totalSteps / (totalDurationS / 60) * dutyCycle;
       config.throughputMeasured = true;
     } else {
-      // Computed: freq × avgRatio × 60 × dutyCycle
       config.throughput = config.frequency * config.avgRatio * 60 * dutyCycle;
       config.throughputMeasured = false;
     }
