@@ -222,6 +222,90 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--text-muted);
 }
 
+/* Smart tuning */
+.tune-text {
+  font-size: 0.875rem;
+  margin-bottom: 0.75rem;
+}
+
+.tune-label {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.tune-setting {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--primary-hover);
+  font-variant-numeric: tabular-nums;
+}
+
+.tune-notice:not(:empty) {
+  font-size: 0.875rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--warning);
+  border-radius: 0.5rem;
+}
+
+.tune-rates {
+  margin-bottom: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tune-rate {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 1rem;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.tune-rate dt { color: var(--text-muted); }
+
+.tune-progress {
+  height: 12px;
+  margin: 0.5rem 0;
+  background: var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.tune-progress-bar {
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.5s linear;
+}
+
+.tune-entry {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.tune-entry input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.tune-error {
+  font-size: 0.875rem;
+  color: #fca5a5;
+}
+
+.tune-error:not(:empty) { margin-bottom: 0.75rem; }
+
 /* Mode toggle */
 .mode-toggle {
   display: flex;

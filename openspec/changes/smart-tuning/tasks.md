@@ -14,7 +14,7 @@
 
 ## 3. Dashboard
 
-- [ ] 3.1 Add the smart tuning panel
+- [x] 3.1 Add the smart tuning panel
 - [ ] 3.2 Refresh the sliders when smart tuning applies a setting
 
 ## 4. Verification
