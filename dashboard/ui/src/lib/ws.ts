@@ -26,6 +26,7 @@ export interface ShakerStatus {
   calibrationRatio: number;
   calibrationSource: "config" | "global" | "none";
   calibratedStepCount: number;
+  battle: { heardAt: number } | null;
   esp32Connected: boolean;
 }
 

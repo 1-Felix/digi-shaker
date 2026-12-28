@@ -1,4 +1,5 @@
 import ConnectionIndicator from "./components/ConnectionIndicator";
+import BattleBanner from "./components/BattleBanner";
 import StatusPanel from "./components/StatusPanel";
 import TuningPanel from "./components/TuningPanel";
 import EncounterTracker from "./components/EncounterTracker";
@@ -15,6 +16,7 @@ export default function App() {
         <ConnectionIndicator />
       </header>
 
+      <BattleBanner />
       <StatusPanel />
       <EncounterTracker />
       <SmartTunePanel />

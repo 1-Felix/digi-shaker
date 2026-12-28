@@ -273,6 +273,13 @@ describe("battle", () => {
     expect(run(battle, status("shaking", 1000))).toMatchObject({ battle: false });
   });
 
+  test("follows the dashboard when it knows about battles", () => {
+    const heardAt = 1000;
+    expect(run(live("shaking"), status("idle", 500, { battle: { heardAt } }))).toMatchObject({ battle: true });
+    expect(run(battle, status("idle", 1000, { battle: null }))).toMatchObject({ battle: false });
+    expect(run(battle, status("idle", 1000, { battle: { heardAt }, calibratedStepCount: 0 }))).toMatchObject({ battle: true });
+  });
+
   test("stays while a stop that did not arrive is reported", () => {
     const ignored = run(live("shaking"), heard, { type: "commandSent", command: "stop", at: 0 }, status("shaking", 2900), { type: "tick", at: 3000 });
     expect(ignored).toMatchObject({ battle: true, request: { phase: "failed", command: "stop" } });

@@ -25,7 +25,8 @@ export type Overlay =
 
 export type ServerMessage =
   | { type: "connection"; shakerConnected: boolean }
-  | { type: "status"; state: ShakerState; count: Count }
+  /** `battle` is null when the dashboard is too old to know about battles. */
+  | { type: "status"; state: ShakerState; count: Count; battle: boolean | null }
   | { type: "error"; reason: string };
 
 export type OverlayEvent =
@@ -115,6 +116,7 @@ export function parseMessage(raw: string): ServerMessage | null {
         type: "status",
         state: data.state,
         count: { steps: data.calibratedStepCount, isEstimate: data.calibrationSource !== "none" },
+        battle: data.battle === undefined ? null : data.battle !== null,
       };
     case "error":
       return { type: "error", reason: String(data.message) };
@@ -163,7 +165,7 @@ function receive(overlay: LinkedOverlay, message: ServerMessage, at: number): Ov
         state,
         statusAt: at,
         request: settled ? null : request,
-        battle: overlay.battle && !wasReset && !restarted,
+        battle: message.battle ?? (overlay.battle && !wasReset && !restarted),
       };
     }
     case "error":

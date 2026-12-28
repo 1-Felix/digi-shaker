@@ -74,6 +74,7 @@ export default function App() {
 
   const onBattle = () => {
     if (!running()) return;
+    connection?.send({ type: "battle" });
     dispatch({ type: "battleHeard" });
     sendCommand("stop");
     chime();

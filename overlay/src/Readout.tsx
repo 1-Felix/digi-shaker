@@ -7,6 +7,11 @@ const CERTAIN_ENCOUNTER_STEPS = 550;
 const STATE_LABELS = { idle: "Idle", shaking: "Shaking", resting: "Resting", tuning: "Tuning" };
 const PENDING_LABELS = { start: "Starting…", stop: "Stopping…", resetCount: "Resetting…" };
 
+function battleLabel({ state, request }: Extract<LinkedOverlay, { view: "live" }>): string {
+  if (request?.phase === "pending") return request.command === "stop" ? "Encounter! Stopping…" : PENDING_LABELS[request.command];
+  return state === "idle" ? "Encounter! Stopped" : "Encounter!";
+}
+
 function describe(overlay: LinkedOverlay): { label: string; tone: string } {
   switch (overlay.view) {
     case "connecting":
@@ -14,13 +19,13 @@ function describe(overlay: LinkedOverlay): { label: string; tone: string } {
     case "offline":
       return { label: "Shaker offline", tone: "warning" };
     case "live":
+      if (overlay.battle && overlay.request?.phase !== "failed") return { label: battleLabel(overlay), tone: "battle" };
       switch (overlay.request?.phase) {
         case "pending":
           return { label: PENDING_LABELS[overlay.request.command], tone: "muted" };
         case "failed":
           return { label: overlay.request.reason, tone: "danger" };
         default:
-          if (overlay.battle) return { label: "Battle!", tone: "battle" };
           return { label: STATE_LABELS[overlay.state], tone: overlay.state };
       }
   }

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { Esp32Client } from "./esp32-client";
+import { BattleWatch } from "./battle";
 import { getEncounterInfo } from "./encounter";
 import { SmartTune } from "./smart-tune";
 import {
@@ -36,6 +37,8 @@ interface CalibrationState {
 
 const calibrationTracking = new Map<ServerWebSocket<unknown>, CalibrationState>();
 
+const battle = new BattleWatch();
+
 // Relay ESP32 status to all browser clients with encounter enrichment
 esp32.onStatus((status) => {
   // Update shaking duration for active calibration runs
@@ -54,6 +57,8 @@ esp32.onStatus((status) => {
     cal.lastState = status.state;
   }
 
+  battle.onState(status.state);
+
   const calibration = getCalibrationRatio(
     status.params.center, status.params.amplitude, status.params.frequency,
   );
@@ -64,6 +69,7 @@ esp32.onStatus((status) => {
     calibrationRatio: calibration.ratio,
     calibrationSource: calibration.source,
     calibratedStepCount,
+    battle: battle.current,
     esp32Connected: esp32.isConnected,
   });
 });
@@ -205,9 +211,13 @@ const server = Bun.serve({
             }
             if (data.action === "resetCount") {
               esp32.sendResetCount();
+              battle.clear();
             } else {
               esp32.sendCommand(data.action);
             }
+            break;
+          case "battle":
+            battle.heard(Date.now());
             break;
           case "config":
             if (smartTune.trialRunning) {

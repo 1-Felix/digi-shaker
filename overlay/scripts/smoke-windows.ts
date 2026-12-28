@@ -184,10 +184,10 @@ try {
 
   await page.evaluate("localStorage.setItem('listen', 'on'); location.reload()");
   await until("the microphone to open", () => page.evaluate("!!document.querySelector('.microphone.on')"));
-  await until("the battle to be heard", async () => (await label()) === "Battle!", 40_000);
+  await until("the battle to be heard", async () => (await label()) === "Encounter! Stopped", 40_000);
   const battleAt = await count();
   await Bun.sleep(1500);
-  check("a battle melody stops the shaker and shows the battle", (await count()) === battleAt && (await label()) === "Battle!");
+  check("a battle melody stops the shaker and shows the battle", (await count()) === battleAt && (await label()) === "Encounter! Stopped");
   photograph("4-battle");
   const lastCount = await count();
 
