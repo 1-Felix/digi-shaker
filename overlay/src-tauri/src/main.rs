@@ -1,9 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow,
-    menu::{Menu, MenuItem},
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, Wry,
+    menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    webview::{PermissionKind, PermissionResponse},
 };
 use tauri_plugin_window_state::{StateFlags, WindowExt};
 
@@ -23,6 +24,13 @@ fn main() {
                 .skip_initial_state("main")
                 .build(),
         )
+        // The page only asks after "Listen for battles" was turned on, and the overlay is
+        // too small to show the browser's own question.
+        .on_permission_request(|_, kind| match kind {
+            PermissionKind::Microphone => PermissionResponse::Allow,
+            _ => PermissionResponse::Default,
+        })
+        .invoke_handler(tauri::generate_handler![show_listening, reveal])
         .setup(|app| {
             let window = main_window(app.handle());
             move_to_corner(&window)?;
@@ -33,6 +41,19 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("failed to run the overlay");
+}
+
+struct ListenItem(CheckMenuItem<Wry>);
+
+#[tauri::command]
+fn show_listening(item: State<ListenItem>, on: bool) -> tauri::Result<()> {
+    item.0.set_checked(on)
+}
+
+/// Shows a hidden overlay without taking the focus from what the user is doing.
+#[tauri::command]
+fn reveal(window: WebviewWindow) -> tauri::Result<()> {
+    if window.is_visible()? { Ok(()) } else { window.show() }
 }
 
 fn main_window(app: &AppHandle) -> WebviewWindow {
@@ -66,14 +87,17 @@ fn keep_on_monitor(window: &WebviewWindow) -> tauri::Result<()> {
 }
 
 fn add_tray(app: &AppHandle) -> tauri::Result<()> {
+    let listen = CheckMenuItem::with_id(app, "listen", "Listen for battles", true, false, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
             &MenuItem::with_id(app, "toggle", "Show or hide", true, None::<&str>)?,
+            &listen,
             &MenuItem::with_id(app, "address", "Change dashboard address", true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],
     )?;
+    app.manage(ListenItem(listen));
     TrayIconBuilder::new()
         .icon(app.default_window_icon().expect("the bundle has an icon").clone())
         .tooltip("Digi-Shaker Overlay")
@@ -96,6 +120,7 @@ fn on_menu(app: &AppHandle, item: &str) -> tauri::Result<()> {
     match item {
         "toggle" if window.is_visible()? => window.hide(),
         "toggle" => show(&window),
+        "listen" => app.emit("toggle-listening", ()),
         "address" => {
             show(&window)?;
             app.emit("change-address", ())

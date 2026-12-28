@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -8,6 +8,33 @@ const [exe, shotDir] = args.map((path) => resolve(path));
 const DEBUG_PORT = 9222;
 const root = resolve(import.meta.dir, "..");
 mkdirSync(shotDir, { recursive: true });
+
+// Stands in for the microphone: quiet noise with the D3's battle melody after 6 of 12 seconds, looped.
+function writeMelody(path: string) {
+  const rate = 48_000;
+  const samples = Int16Array.from({ length: 12 * rate }, () => (Math.random() - 0.5) * 130);
+  [27.5, 21, 18.5, 14, 26, 11.5, 17.5, 13].forEach((divider, i) => {
+    const hz = 32_768 / divider;
+    const start = Math.round((6 + i * 0.2186) * rate);
+    for (let overtone = hz; overtone < 15_000; overtone += hz) {
+      for (let t = 0; t < 0.05 * rate; t++) samples[start + t]! += 30 * Math.sin((2 * Math.PI * overtone * t) / rate);
+    }
+  });
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + samples.byteLength, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(samples.byteLength, 40);
+  writeFileSync(path, Buffer.concat([header, Buffer.from(samples.buffer)]));
+}
 
 function start(cmd: string[], cwd: string, env: Record<string, string>) {
   return Bun.spawn(cmd, { cwd, env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit" });
@@ -107,14 +134,16 @@ const device = start([process.execPath, "scripts/fake-esp32.ts"], root, { PORT: 
 const dashboard = start([process.execPath, "server/index.ts"], join(root, "../dashboard"), {
   PORT: "14982", ESP32_HOST: "127.0.0.1", ESP32_PORT: "18181", DATA_DIR: mkdtempSync(join(tmpdir(), "shaker-")),
 });
+const melody = join(mkdtempSync(join(tmpdir(), "melody-")), "melody.wav");
+writeMelody(melody);
 const overlay = start([exe], root, {
   WEBVIEW2_USER_DATA_FOLDER: mkdtempSync(join(tmpdir(), "overlay-")),
-  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT}`,
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT} --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=${melody}`,
 });
 
 try {
   const page = await connectToPage();
-  const label = () => page.evaluate("document.querySelector('.label')?.textContent");
+  const label = () => page.evaluate("document.querySelector('.label')?.lastChild.textContent");
   const count = async () => Number((await page.evaluate("document.querySelector('.count')?.textContent"))?.replace("~", ""));
   const showsLabel = (text: string) => until(`label "${text}"`, async () => (await label()) === text);
 
@@ -152,12 +181,20 @@ try {
   await showsLabel("Shaking");
   await until("the count to rise again", async () => (await count()) >= 4);
   check("a marked encounter resets the count and the shaker starts again", true);
+
+  await page.evaluate("localStorage.setItem('listen', 'on'); location.reload()");
+  await until("the microphone to open", () => page.evaluate("!!document.querySelector('.microphone.on')"));
+  await until("the battle to be heard", async () => (await label()) === "Battle!", 40_000);
+  const battleAt = await count();
+  await Bun.sleep(1500);
+  check("a battle melody stops the shaker and shows the battle", (await count()) === battleAt && (await label()) === "Battle!");
+  photograph("4-battle");
   const lastCount = await count();
 
   device.kill();
   await showsLabel("Shaker offline");
   check("a lost shaker shows as offline with the last count", (await count()) >= lastCount);
-  photograph("4-offline");
+  photograph("5-offline");
 } catch (error) {
   photograph("failure");
   throw error;

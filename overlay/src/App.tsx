@@ -1,10 +1,13 @@
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import AddressForm from "./AddressForm";
+import { chime, listenForBattles, type BattleListener, type Listening } from "./battle-listener";
 import { openConnection, type Connection } from "./connection";
 import Readout from "./Readout";
 import {
   initialOverlay,
+  isRunning,
   normalizeAddress,
   parseMessage,
   reduce,
@@ -13,10 +16,14 @@ import {
   type OverlayEvent,
 } from "./shaker";
 
+const MICROPHONE_RETRY_MS = 5000;
+
 export default function App() {
   const [address, setAddress] = createSignal(localStorage.getItem("address") ?? "");
   const [overlay, setOverlay] = createSignal(initialOverlay(normalizeAddress(address())));
   const [editing, setEditing] = createSignal(false);
+  const [wantsListening, setWantsListening] = createSignal(localStorage.getItem("listen") === "on");
+  const [listening, setListening] = createSignal<Listening>("off");
   let connection: Connection | undefined;
 
   const dispatch = (event: OverlayEvent) => setOverlay((current) => reduce(current, event));
@@ -57,6 +64,51 @@ export default function App() {
     dispatch({ type: "commandSent", command, at: Date.now() });
   };
 
+  const running = createMemo(() => isRunning(overlay()));
+
+  createEffect(() => {
+    localStorage.setItem("listen", wantsListening() ? "on" : "off");
+    void invoke("show_listening", { on: wantsListening() });
+  });
+  listen("toggle-listening", () => setWantsListening((wants) => !wants));
+
+  const onBattle = () => {
+    if (!running()) return;
+    dispatch({ type: "battleHeard" });
+    sendCommand("stop");
+    chime();
+    void invoke("reveal");
+  };
+
+  // The microphone is only open while the shaker runs.
+  createEffect(() => {
+    if (!wantsListening() || !running()) return;
+    let listener: BattleListener | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let ended = false;
+
+    const fail = () => {
+      if (ended) return;
+      listener = undefined;
+      setListening("failed");
+      retry = setTimeout(open, MICROPHONE_RETRY_MS);
+    };
+    const open = () =>
+      listenForBattles({ battle: onBattle, lost: fail }).then((opened) => {
+        if (ended) return opened.stop();
+        listener = opened;
+        setListening("on");
+      }, fail);
+
+    void open();
+    onCleanup(() => {
+      ended = true;
+      clearTimeout(retry);
+      listener?.stop();
+      setListening("off");
+    });
+  });
+
   const save = (address: string, url: string) => {
     localStorage.setItem("address", address);
     setAddress(address);
@@ -70,7 +122,7 @@ export default function App() {
         when={!editing() && linked()}
         fallback={<AddressForm address={address()} onSave={save} onCancel={() => setEditing(false)} />}
       >
-        {(overlay) => <Readout overlay={overlay()} onCommand={sendCommand} />}
+        {(overlay) => <Readout overlay={overlay()} listening={listening()} onCommand={sendCommand} />}
       </Show>
     </main>
   );

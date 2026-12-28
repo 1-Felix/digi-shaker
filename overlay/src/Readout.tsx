@@ -1,3 +1,5 @@
+import { Show } from "solid-js";
+import type { Listening } from "./battle-listener";
 import { availableCommands, type Command, type LinkedOverlay, type ToggleCommand } from "./shaker";
 
 const CERTAIN_ENCOUNTER_STEPS = 550;
@@ -18,12 +20,19 @@ function describe(overlay: LinkedOverlay): { label: string; tone: string } {
         case "failed":
           return { label: overlay.request.reason, tone: "danger" };
         default:
+          if (overlay.battle) return { label: "Battle!", tone: "battle" };
           return { label: STATE_LABELS[overlay.state], tone: overlay.state };
       }
   }
 }
 
-export default function Readout(props: { overlay: LinkedOverlay; onCommand(command: Command): void }) {
+const LISTENING_TITLES = { on: "Listening for a battle", failed: "No microphone: battles go unnoticed" };
+
+export default function Readout(props: {
+  overlay: LinkedOverlay;
+  listening: Listening;
+  onCommand(command: Command): void;
+}) {
   const status = () => describe(props.overlay);
   const steps = () => props.overlay.count?.steps ?? 0;
   const count = () => {
@@ -40,9 +49,17 @@ export default function Readout(props: { overlay: LinkedOverlay; onCommand(comma
   };
 
   return (
-    <div class="readout" classList={{ dimmed: props.overlay.view !== "live" }}>
+    <div class="readout" classList={{ dimmed: props.overlay.view !== "live", battle: props.overlay.battle }}>
       <div class="text">
         <div class={`label ${status().tone}`} role="status">
+          <Show when={props.listening !== "off" && props.listening}>
+            {(listening) => (
+              <svg class={`microphone ${listening()}`} viewBox="0 0 16 16" role="img" aria-label={LISTENING_TITLES[listening()]}>
+                <title>{LISTENING_TITLES[listening()]}</title>
+                <path d="M8 1a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-5 0v-4A2.5 2.5 0 0 1 8 1zM3.5 7H5a3 3 0 0 0 6 0h1.5a4.5 4.5 0 0 1-3.75 4.44V15h-1.5v-3.56A4.5 4.5 0 0 1 3.5 7z" />
+              </svg>
+            )}
+          </Show>
           {status().label}
         </div>
         <div class="count">{count()}</div>

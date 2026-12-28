@@ -1,5 +1,7 @@
 import workletUrl from "./battle-listener.worklet?worker&url";
 
+export type Listening = "off" | "on" | "failed";
+
 export interface BattleListener {
   stop(): void;
 }
@@ -32,4 +34,20 @@ export async function listenForBattles(on: { battle(): void; lost(): void }): Pr
     on.lost();
   };
   return { stop };
+}
+
+export function chime() {
+  const context = new AudioContext();
+  const notes = [660, 880, 1320].map((frequency, i) => {
+    const at = context.currentTime + i * 0.25;
+    const note = new OscillatorNode(context, { frequency });
+    const volume = new GainNode(context, { gain: 0 });
+    volume.gain.setValueAtTime(0.4, at);
+    volume.gain.exponentialRampToValueAtTime(0.001, at + 0.24);
+    note.connect(volume).connect(context.destination);
+    note.start(at);
+    note.stop(at + 0.25);
+    return note;
+  });
+  notes.at(-1)!.onended = () => void context.close();
 }
