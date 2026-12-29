@@ -1,12 +1,21 @@
 import workletUrl from "./battle-listener.worklet?worker&url";
 
-export type Listening = "off" | "on" | "failed";
+/**
+ * - `waiting`: listens as soon as the shaker runs
+ * - `checking`: open, but there was not enough shaking yet to tell whether it hears the shaker
+ */
+export type Listening = "off" | "waiting" | "checking" | "heard" | "unheard" | "failed";
 
 export interface BattleListener {
+  microphone: string;
   stop(): void;
 }
 
-export async function listenForBattles(on: { battle(): void; lost(): void }): Promise<BattleListener> {
+export async function listenForBattles(on: {
+  battle(): void;
+  levels(levels: Float32Array): void;
+  lost(): void;
+}): Promise<BattleListener> {
   const stream = await navigator.mediaDevices.getUserMedia({
     // Speech clean-up would remove the melody together with the shaking.
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
@@ -22,7 +31,8 @@ export async function listenForBattles(on: { battle(): void; lost(): void }): Pr
   try {
     await context.audioWorklet.addModule(workletUrl);
     const node = new AudioWorkletNode(context, "battle-listener", { numberOfOutputs: 0 });
-    node.port.onmessage = on.battle;
+    node.port.onmessage = ({ data }: MessageEvent<"battle" | Float32Array>) =>
+      data === "battle" ? on.battle() : on.levels(data);
     context.createMediaStreamSource(stream).connect(node);
   } catch (error) {
     stop();
@@ -33,7 +43,7 @@ export async function listenForBattles(on: { battle(): void; lost(): void }): Pr
     stop();
     on.lost();
   };
-  return { stop };
+  return { microphone: track!.label, stop };
 }
 
 export function chime() {

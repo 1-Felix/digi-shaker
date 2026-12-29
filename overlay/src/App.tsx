@@ -5,6 +5,7 @@ import AddressForm from "./AddressForm";
 import { chime, listenForBattles, type BattleListener, type Listening } from "./battle-listener";
 import { openConnection, type Connection } from "./connection";
 import Readout from "./Readout";
+import { createShakingCheck } from "./shaking-check";
 import { createUpdates } from "./updates";
 import {
   initialOverlay,
@@ -26,7 +27,8 @@ export default function App() {
   const [editing, setEditing] = createSignal(false);
   const [wantsListening, setWantsListening] = createSignal(localStorage.getItem("listen") === "on");
   const [wantsSound, setWantsSound] = createSignal(localStorage.getItem("sound") === "on");
-  const [listening, setListening] = createSignal<Listening>("off");
+  const [openMicrophone, setOpenMicrophone] = createSignal<Listening>("checking");
+  const [microphoneName, setMicrophoneName] = createSignal("the microphone");
   let connection: Connection | undefined;
 
   const dispatch = (event: OverlayEvent) => setOverlay((current) => reduce(current, event));
@@ -68,6 +70,14 @@ export default function App() {
   };
 
   const running = createMemo(() => isRunning(overlay()));
+  const listening = (): Listening => {
+    if (!wantsListening()) return "off";
+    return running() ? openMicrophone() : "waiting";
+  };
+  const shakingFrequency = () => {
+    const current = overlay();
+    return current.view === "live" && current.state === "shaking" ? current.frequency : null;
+  };
 
   createEffect(() => {
     localStorage.setItem("listen", wantsListening() ? "on" : "off");
@@ -92,18 +102,26 @@ export default function App() {
     let listener: BattleListener | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let ended = false;
+    let check = createShakingCheck();
+    setOpenMicrophone("checking");
 
     const fail = () => {
       if (ended) return;
       listener = undefined;
-      setListening("failed");
+      check = createShakingCheck();
+      setOpenMicrophone("failed");
       retry = setTimeout(open, MICROPHONE_RETRY_MS);
     };
+    const onLevels = (levels: Float32Array) => {
+      check.push(levels, shakingFrequency());
+      if (check.heard !== null) setOpenMicrophone(check.heard ? "heard" : "unheard");
+    };
     const open = () =>
-      listenForBattles({ battle: onBattle, lost: fail }).then((opened) => {
+      listenForBattles({ battle: onBattle, levels: onLevels, lost: fail }).then((opened) => {
         if (ended) return opened.stop();
         listener = opened;
-        setListening("on");
+        if (opened.microphone) setMicrophoneName(opened.microphone);
+        setOpenMicrophone("checking");
       }, fail);
 
     void open();
@@ -111,7 +129,6 @@ export default function App() {
       ended = true;
       clearTimeout(retry);
       listener?.stop();
-      setListening("off");
     });
   });
 
@@ -132,6 +149,7 @@ export default function App() {
           <Readout
             overlay={overlay()}
             listening={listening()}
+            microphone={microphoneName()}
             update={updates.update()}
             onCommand={sendCommand}
             onKeepCount={() => connection?.send({ type: "keepCount" })}

@@ -9,13 +9,18 @@ const DEBUG_PORT = 9222;
 const root = resolve(import.meta.dir, "..");
 mkdirSync(shotDir, { recursive: true });
 
-// Stands in for the microphone: quiet noise with the D3's battle melody after 6 of 12 seconds, looped.
+const SHAKES_PER_S = 4;
+
+// Stands in for the microphone: rattling with the D3's battle melody after 9 of 12 seconds, looped.
 function writeMelody(path: string) {
   const rate = 48_000;
-  const samples = Int16Array.from({ length: 12 * rate }, () => (Math.random() - 0.5) * 130);
+  const samples = Int16Array.from({ length: 12 * rate }, (_, i) => {
+    const knock = Math.exp(-(((i / rate) * 2 * SHAKES_PER_S) % 1) * 5);
+    return (Math.random() - 0.5) * (30 + 200 * knock);
+  });
   [27.5, 21, 18.5, 14, 26, 11.5, 17.5, 13].forEach((divider, i) => {
     const hz = 32_768 / divider;
-    const start = Math.round((6 + i * 0.2186) * rate);
+    const start = Math.round((9 + i * 0.2186) * rate);
     for (let overtone = hz; overtone < 15_000; overtone += hz) {
       for (let t = 0; t < 0.05 * rate; t++) samples[start + t]! += 30 * Math.sin((2 * Math.PI * overtone * t) / rate);
     }
@@ -170,18 +175,18 @@ try {
   check("the address field has focus", await page.evaluate("document.activeElement?.tagName === 'INPUT'"));
   await page.type("127.0.0.1:14982");
   await page.enter();
-  await showsLabel("Idle");
+  await showsLabel("Idle, mic off");
   check("it connects and shows the idle shaker", (await count()) === 0);
   photograph("2-idle");
 
   await page.click(".toggle");
-  await showsLabel("Shaking");
+  await showsLabel("Shaking, mic off");
   await until("the count to rise", async () => (await count()) >= 8);
   check("a click starts the shaker and the count rises", true);
   photograph("3-shaking");
 
   await page.click(".toggle");
-  await showsLabel("Idle");
+  await showsLabel("Idle, mic off");
   const stoppedAt = await count();
   await Bun.sleep(1500);
   check("a click stops the shaker and the count holds", stoppedAt >= 8 && (await count()) === stoppedAt);
@@ -189,12 +194,14 @@ try {
   await page.click(".encounter");
   await until("the count to reset", async () => (await count()) === 0);
   await page.click(".toggle");
-  await showsLabel("Shaking");
+  await showsLabel("Shaking, mic off");
   await until("the count to rise again", async () => (await count()) >= 4);
   check("a marked encounter resets the count and the shaker starts again", true);
 
   await page.evaluate("localStorage.setItem('listen', 'on'); location.reload()");
-  await until("the microphone to open", () => page.evaluate("!!document.querySelector('.microphone.on')"));
+  await showsLabel("Mic hears shaking");
+  check("it shows that the microphone hears the shaker", true);
+  photograph("3-heard");
   await until("the battle to be heard", async () => (await label()) === "Encounter! Stopped", 40_000);
   const battleAt = await count();
   await Bun.sleep(1500);
