@@ -76,7 +76,17 @@ body {
   fill: currentColor;
 }
 
-.microphone.failed { color: #f87171; }
+.microphone.off,
+.microphone.waiting,
+.microphone.checking { color: var(--text-muted); }
+
+.microphone.heard { color: var(--success); }
+
+.microphone .strike {
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
 
 .readout {
   display: flex;

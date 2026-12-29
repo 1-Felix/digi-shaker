@@ -1,6 +1,6 @@
 import { Show } from "solid-js";
 import type { Listening } from "./battle-listener";
-import { availableCommands, type Command, type LinkedOverlay, type ToggleCommand } from "./shaker";
+import { availableCommands, type Command, type LinkedOverlay, type ShakerState, type ToggleCommand } from "./shaker";
 import type { AppUpdate } from "./updates";
 
 const CERTAIN_ENCOUNTER_STEPS = 550;
@@ -14,7 +14,7 @@ function battleLabel({ state, request, battle }: Extract<LinkedOverlay, { view: 
   return state === "idle" ? "Encounter! Stopped" : "Encounter!";
 }
 
-function describe(overlay: LinkedOverlay): { label: string; tone: string } {
+function describe(overlay: LinkedOverlay, listening: Listening): { label: string; tone: string } {
   switch (overlay.view) {
     case "connecting":
       return overlay.link.retries ? { label: "Dashboard unreachable", tone: "danger" } : { label: "Connecting…", tone: "muted" };
@@ -28,12 +28,31 @@ function describe(overlay: LinkedOverlay): { label: string; tone: string } {
         case "failed":
           return { label: overlay.request.reason, tone: "danger" };
         default:
-          return { label: STATE_LABELS[overlay.state], tone: overlay.state };
+          return describeState(overlay.state, listening);
       }
   }
 }
 
-const LISTENING_TITLES = { on: "Listening for a battle", failed: "No microphone: battles go unnoticed" };
+const LISTENING_TITLES: Record<Listening, (microphone: string) => string> = {
+  off: () => "Not listening, so a battle will not stop the shaker. Turn on \"Listen for battles\" in the tray menu.",
+  waiting: () => "Listens for battles while the shaker runs",
+  checking: (microphone) => `Listening for battles with ${microphone}. Checking whether it hears the shaker.`,
+  heard: (microphone) => `Listening for battles. ${microphone} hears the shaker.`,
+  unheard: (microphone) =>
+    `${microphone} does not hear the shaker, so a battle may go unnoticed. Check that it is not muted, is Windows' default microphone, and is close to the shaker.`,
+  failed: () => "No microphone, so a battle will not stop the shaker",
+};
+const LISTENING_LABELS: Partial<Record<Listening, string>> = { unheard: "Shaker not heard", failed: "No microphone" };
+
+/** What the user sees as long as nothing more important is going on. */
+function describeState(state: ShakerState, listening: Listening): { label: string; tone: string } {
+  const running = state === "shaking" || state === "resting";
+  const problem = running && LISTENING_LABELS[listening];
+  if (problem) return { label: problem, tone: "danger" };
+  if (state === "shaking" && listening === "heard") return { label: "Mic hears shaking", tone: state };
+  if (listening === "off" && state !== "tuning") return { label: `${STATE_LABELS[state]}, mic off`, tone: running ? "warning" : state };
+  return { label: STATE_LABELS[state], tone: state };
+}
 
 function updateLabel({ phase, version }: AppUpdate): string {
   return phase === "failed" ? `Update to ${version} failed, try again` : `Update the overlay to ${version}`;
@@ -42,6 +61,7 @@ function updateLabel({ phase, version }: AppUpdate): string {
 export default function Readout(props: {
   overlay: LinkedOverlay;
   listening: Listening;
+  microphone: string;
   update: AppUpdate | null;
   onCommand(command: Command): void;
   onKeepCount(): void;
@@ -49,7 +69,7 @@ export default function Readout(props: {
 }) {
   const status = () => {
     if (props.update?.phase === "installing") return { label: "Updating…", tone: "muted" };
-    return describe(props.overlay);
+    return describe(props.overlay, props.listening);
   };
   const steps = () => props.overlay.count?.steps ?? 0;
   const count = () => {
@@ -70,11 +90,14 @@ export default function Readout(props: {
     <div class="readout" classList={{ dimmed: props.overlay.view !== "live", battle: props.overlay.battle !== null }}>
       <div class="text">
         <div class={`label ${status().tone}`} role="status">
-          <Show when={props.listening !== "off" && props.listening}>
-            {(listening) => (
-              <svg class={`microphone ${listening()}`} viewBox="0 0 16 16" role="img" aria-label={LISTENING_TITLES[listening()]}>
-                <title>{LISTENING_TITLES[listening()]}</title>
+          <Show when={props.overlay.view === "live" && !props.overlay.battle && LISTENING_TITLES[props.listening](props.microphone)}>
+            {(title) => (
+              <svg class={`microphone ${props.listening}`} viewBox="0 0 16 16" role="img" aria-label={title()}>
+                <title>{title()}</title>
                 <path d="M8 1a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-5 0v-4A2.5 2.5 0 0 1 8 1zM3.5 7H5a3 3 0 0 0 6 0h1.5a4.5 4.5 0 0 1-3.75 4.44V15h-1.5v-3.56A4.5 4.5 0 0 1 3.5 7z" />
+                <Show when={props.listening === "off"}>
+                  <path class="strike" d="M2 2l12 12" />
+                </Show>
               </svg>
             )}
           </Show>

@@ -27,12 +27,12 @@ export type Overlay =
   | { view: "needsAddress" }
   | { view: "connecting"; link: Link; count: Count | null; request: Request | null; battle: Battle | null; openedAt: number | null }
   | { view: "offline"; link: Link; count: Count | null; request: Request | null; battle: Battle | null }
-  | { view: "live"; link: Link; count: Count; state: ShakerState; statusAt: number; request: Request | null; battle: Battle | null };
+  | { view: "live"; link: Link; count: Count; state: ShakerState; frequency: number | null; statusAt: number; request: Request | null; battle: Battle | null };
 
 export type ServerMessage =
   | { type: "connection"; shakerConnected: boolean }
   /** `battle` is undefined when the dashboard is too old to know about battles. */
-  | { type: "status"; state: ShakerState; count: Count; battle?: Battle | null }
+  | { type: "status"; state: ShakerState; frequency: number | null; count: Count; battle?: Battle | null }
   | { type: "error"; reason: string };
 
 export type OverlayEvent =
@@ -121,6 +121,7 @@ export function parseMessage(raw: string): ServerMessage | null {
       return {
         type: "status",
         state: data.state,
+        frequency: data.params?.frequency > 0 ? data.params.frequency : null,
         count: { steps: data.calibratedStepCount, isEstimate: data.calibrationSource !== "none" },
         battle: data.battle && {
           resetIn: data.battle.resetInMs === null ? null : Math.ceil(data.battle.resetInMs / 1000),
@@ -163,7 +164,7 @@ function receive(overlay: LinkedOverlay, message: ServerMessage, at: number): Ov
     case "connection":
       return message.shakerConnected ? overlay : offline(overlay);
     case "status": {
-      const { state, count } = message;
+      const { state, frequency, count } = message;
       const wasReset = overlay.count !== null && count.steps < overlay.count.steps;
       const settled = request?.command === "resetCount" ? wasReset : request?.command !== COMMANDS[state];
       const restarted = overlay.view === "live" && overlay.state === "idle" && state !== "idle";
@@ -172,6 +173,7 @@ function receive(overlay: LinkedOverlay, message: ServerMessage, at: number): Ov
         link: overlay.link,
         count,
         state,
+        frequency,
         statusAt: at,
         request: settled ? null : request,
         battle: message.battle !== undefined ? message.battle : wasReset || restarted ? null : overlay.battle,
