@@ -7,15 +7,44 @@ export interface AppUpdate {
   phase: "available" | "installing" | "failed";
 }
 
+/** The answer to a check that the user asked for. */
+export interface UpdateNotice {
+  label: string;
+  tone: "muted" | "success" | "danger";
+}
+
 const CHECK_MS = 60 * 60 * 1000;
+const CHECK_TIMEOUT_MS = 15_000;
+const NOTICE_SHOWN_MS = 5000;
+const CHECKING: UpdateNotice = { label: "Checking for updates…", tone: "muted" };
 
 export function createUpdates() {
   const [update, setUpdate] = createSignal<AppUpdate | null>(null);
+  const [notice, setNotice] = createSignal<UpdateNotice | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   const look = async () => {
-    if (update()) return;
-    const found = await check().catch((error) => console.warn("Update check failed:", error));
-    if (found) setUpdate({ version: found.version, phase: "available" });
+    const found = await check({ timeout: CHECK_TIMEOUT_MS });
+    if (update()?.phase !== "installing") setUpdate(found && { version: found.version, phase: "available" });
+    return found;
+  };
+
+  const lookQuietly = () => {
+    if (!update()) look().catch((error) => console.warn("Update check failed:", error));
+  };
+
+  const lookNow = async () => {
+    if (update()?.phase === "installing" || notice() === CHECKING) return;
+    clearTimeout(noticeTimer);
+    setNotice(CHECKING);
+    try {
+      const found = await look();
+      setNotice(found ? { label: `${found.version} available`, tone: "success" } : { label: "Up to date", tone: "success" });
+    } catch (error) {
+      console.warn("Update check failed:", error);
+      setNotice({ label: "Update check failed", tone: "danger" });
+    }
+    noticeTimer = setTimeout(() => setNotice(null), NOTICE_SHOWN_MS);
   };
 
   const install = async () => {
@@ -34,9 +63,12 @@ export function createUpdates() {
     }
   };
 
-  look();
-  const timer = setInterval(look, CHECK_MS);
-  onCleanup(() => clearInterval(timer));
+  lookQuietly();
+  const timer = setInterval(lookQuietly, CHECK_MS);
+  onCleanup(() => {
+    clearInterval(timer);
+    clearTimeout(noticeTimer);
+  });
 
-  return { update, install };
+  return { update, notice, lookNow, install };
 }

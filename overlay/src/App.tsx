@@ -63,6 +63,7 @@ export default function App() {
 
   setInterval(() => dispatch({ type: "tick", at: Date.now() }), 500);
   listen("change-address", () => setEditing(true));
+  listen("check-for-updates", updates.lookNow);
 
   const sendCommand = (command: Command) => {
     connection?.send({ type: "command", action: command });
@@ -143,7 +144,7 @@ export default function App() {
     <main class="panel" data-tauri-drag-region="deep">
       <Show
         when={!editing() && linked()}
-        fallback={<AddressForm address={address()} onSave={save} onCancel={() => setEditing(false)} />}
+        fallback={<AddressForm address={address()} notice={updates.notice()} onSave={save} onCancel={() => setEditing(false)} />}
       >
         {(overlay) => (
           <Readout
@@ -151,6 +152,7 @@ export default function App() {
             listening={listening()}
             microphone={microphoneName()}
             update={updates.update()}
+            notice={updates.notice()}
             onCommand={sendCommand}
             onKeepCount={() => connection?.send({ type: "keepCount" })}
             onUpdate={updates.install}

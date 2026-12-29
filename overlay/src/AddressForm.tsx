@@ -1,8 +1,10 @@
 import { createSignal, onMount } from "solid-js";
 import { normalizeAddress } from "./shaker";
+import type { UpdateNotice } from "./updates";
 
 export default function AddressForm(props: {
   address: string;
+  notice: UpdateNotice | null;
   onSave(address: string, url: string): void;
   onCancel(): void;
 }) {
@@ -21,10 +23,15 @@ export default function AddressForm(props: {
     else setInvalid(true);
   };
 
+  const status = () => {
+    if (invalid()) return { label: "Try an address like host:3982", tone: "danger" };
+    return props.notice ?? { label: "Dashboard address", tone: "muted" };
+  };
+
   return (
     <form class="address" onSubmit={save} onKeyDown={(event) => event.key === "Escape" && props.onCancel()}>
-      <div class="label" classList={{ danger: invalid() }} role="status">
-        {invalid() ? "Try an address like host:3982" : "Dashboard address"}
+      <div class={`label ${status().tone}`} role="status">
+        {status().label}
       </div>
       <input
         ref={input}

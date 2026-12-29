@@ -93,7 +93,7 @@ The tray setting **Play a sound when a battle starts** is off at first. Put the 
 
 To hide the overlay, change the address, see the installed version, or quit, right-click its tray icon too.
 
-When a new release is out, a green button appears next to the count. Click it to update. Every change to `overlay/` on `main` becomes a release. Raise the minor version in `overlay/src-tauri/Cargo.toml` for a new feature. The release workflow sets the last number.
+When a new release is out, a green button appears next to the count. Click it to update. The overlay looks for releases when it starts and once an hour. To look right away, right-click its tray icon and choose **Check for updates**. Every change to `overlay/` on `main` becomes a release. Raise the minor version in `overlay/src-tauri/Cargo.toml` for a new feature. The release workflow sets the last number.
 
 ## WebSocket Protocol
 
