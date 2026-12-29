@@ -98,6 +98,7 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
         app,
         &[
             &MenuItem::new(app, format!("Version {}", app.package_info().version), false, None::<&str>)?,
+            &MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?,
             &MenuItem::with_id(app, "toggle", "Show or hide", true, None::<&str>)?,
             &listen,
             &sound,
@@ -130,6 +131,10 @@ fn on_menu(app: &AppHandle, item: &str) -> tauri::Result<()> {
         "toggle" => show(&window),
         "listen" => app.emit("toggle-listening", ()),
         "sound" => app.emit("toggle-sound", ()),
+        "update" => {
+            show(&window)?;
+            app.emit("check-for-updates", ())
+        }
         "address" => {
             show(&window)?;
             app.emit("change-address", ())

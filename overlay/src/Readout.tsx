@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import type { Listening } from "./battle-listener";
 import { availableCommands, type Command, type LinkedOverlay, type ShakerState, type ToggleCommand } from "./shaker";
-import type { AppUpdate } from "./updates";
+import type { AppUpdate, UpdateNotice } from "./updates";
 
 const CERTAIN_ENCOUNTER_STEPS = 550;
 
@@ -63,13 +63,14 @@ export default function Readout(props: {
   listening: Listening;
   microphone: string;
   update: AppUpdate | null;
+  notice: UpdateNotice | null;
   onCommand(command: Command): void;
   onKeepCount(): void;
   onUpdate(): void;
 }) {
   const status = () => {
     if (props.update?.phase === "installing") return { label: "Updating…", tone: "muted" };
-    return describe(props.overlay, props.listening);
+    return props.notice ?? describe(props.overlay, props.listening);
   };
   const steps = () => props.overlay.count?.steps ?? 0;
   const count = () => {

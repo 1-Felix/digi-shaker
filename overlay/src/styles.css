@@ -62,7 +62,8 @@ body {
   text-overflow: ellipsis;
 }
 
-.label.shaking { color: var(--success); }
+.label.shaking,
+.label.success { color: var(--success); }
 .label.resting,
 .label.warning { color: var(--warning); }
 .label.tuning  { color: var(--primary-hover); }
